@@ -18,6 +18,8 @@ const RECORDED_SHOWN =
 const THANKS_OVER = 'The operator has answered. End your turn now: write nothing else.'
 const SENT_REPLY = '{"id":"n-1","solutionId":"s-1","createdAt":"2026-11-05T21:00:00.000Z","status":"recorded"}'
 const LIST = 'quotient:list-fixes'
+const DISMISSED_REPLY = '{"solutions":[{"solutionId":"s-1","status":"recorded"}]}'
+const DISMISSED_SHOWN = 'The operator sees that the fix was dismissed. End your turn without writing anything else.'
 const CARD_SHOWN =
   'The card is shown to the operator. Now ask "Apply this fix?" with the AskUserQuestion tool, as the fix-friction skill says, and write nothing before it.'
 const CARD = {
@@ -80,6 +82,7 @@ function engine(
   on: On,
   opts: {
     recorded?: { text: string; isError: boolean }[]
+    dismissed?: { text: string; isError: boolean }[]
     markRejects?: 'denied' | 'failed'
     rowsDenied?: boolean
     // One answer per time the thanks question is asked; null dismisses it.
@@ -106,6 +109,7 @@ function engine(
   }
   const sends = [...(opts.sent ?? [])]
   const records = [...(opts.recorded ?? [])]
+  const dismissals = [...(opts.dismissed ?? [])]
   const answers = Array.isArray(opts.thanks) ? [...opts.thanks] : [opts.thanks ?? null]
   on('ui.panes', () => ({
     value: (opts.openPanes ?? []).map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })),
@@ -166,6 +170,11 @@ function engine(
     }
     if (e.args.format === 'json') {
       return { value: { content: [{ type: 'text', text: '{"frictions":[],"nextCursor":null}' }], isError: false } }
+    }
+    if (e.tool === 'dismiss_solutions') {
+      seen.asked.push(`${e.tool} ${JSON.stringify(e.args.ids)} ${String(e.args.action)}`)
+      const reply = dismissals.shift() ?? { text: DISMISSED_REPLY, isError: false }
+      return { value: { content: [{ type: 'text', text: reply.text }], isError: reply.isError } }
     }
     if (e.tool === 'mark_solution_implemented') {
       seen.asked.push(`${e.tool} ${String(e.args.solutionId)}`)
@@ -572,6 +581,80 @@ test('skipping records nothing, says it stays listed, and clears the outline', a
   expect(seen.asked).toEqual(['list_my_frictions'])
   expect(seen.status).toEqual([])
   expect(outline).toBeUndefined()
+})
+
+test('dismissing dismisses the fix in Quotient, says how to restore it, refreshes the open pane, and clears the outline', async ($, on) => {
+  const seen = engine(on, { openPanes: ['frictions'] })
+  const pane = await pickFix($)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_dismiss', { solutionId: 's-1', outcome: 'dismissed' })
+  const shown = await drawRow($, 'ToolUse', OUTCOME_TOOL, 'toolu_dismiss')
+  const outline = (await pane.find({ type: 'Box', key: 'row:fr-1' }))?.props.borderStyle
+  await pane.unmount()
+
+  expect(called.result).toBe(DISMISSED_SHOWN)
+  expect(seen.asked).toEqual(['list_my_frictions', 'dismiss_solutions ["s-1"] dismiss', 'list_my_frictions'])
+  expect(shown).toContain('Fix dismissed')
+  expect(shown).toContain("It won't be offered again. Run /quotient:dismissed to restore it.")
+  expect(seen.status).toEqual([])
+  expect(outline).toBeUndefined()
+})
+
+test('a fix Quotient already had dismissed counts as dismissed', async ($, on) => {
+  engine(on, { dismissed: [{ text: '{"solutions":[{"solutionId":"s-1","status":"alreadyRecorded"}]}', isError: false }] })
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_dismiss', { solutionId: 's-1', outcome: 'dismissed' })
+
+  expect(called.result).toBe(DISMISSED_SHOWN)
+})
+
+test("a refused dismissal says the fix may be offered again, shows no id, and asks the model to offer a retry", async ($, on) => {
+  const refusal =
+    'Nothing was changed. {"solutions":[{"solutionId":"s-1","status":"refused","reason":"This fix is already implemented."}]}'
+  engine(on, { dismissed: [{ text: refusal, isError: true }] })
+  const pane = await pickFix($)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_dismiss', { solutionId: 's-1', outcome: 'dismissed' })
+  const shown = await drawRow($, 'ToolUse', OUTCOME_TOOL, 'toolu_dismiss')
+  const outline = (await pane.find({ type: 'Box', key: 'row:fr-1' }))?.props.borderStyle
+  await pane.unmount()
+
+  expect(called.result).toMatch(/^Quotient may not have dismissed the fix: Quotient refused it/)
+  expect(called.result).toMatch(/offer to retry/)
+  expect(shown).toContain('Fix may not be dismissed')
+  expect(shown).not.toContain('s-1')
+  expect(outline).toBe('round')
+})
+
+test("a dismissal whose reply doesn't say the fix was dismissed counts as not dismissed", async ($, on) => {
+  engine(on, { dismissed: [{ text: '{"solutions":[]}', isError: false }] })
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_dismiss', { solutionId: 's-1', outcome: 'dismissed' })
+
+  expect(called.result).toMatch(/^Quotient may not have dismissed the fix: Quotient's reply couldn't be read/)
+})
+
+test("a dismissal refused because the trial ended says so in the plugin's own words, and offers no retry", async ($, on) => {
+  const refusal =
+    "Your company's Quotient free trial has ended, so the plugin has stopped working. Upgrade your plan to use it again: https://app.getquotient.com/billing"
+  engine(on, { dismissed: [{ text: refusal, isError: true }] })
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_dismiss', { solutionId: 's-1', outcome: 'dismissed' })
+  const shown = await drawRow($, 'ToolUse', OUTCOME_TOOL, 'toolu_dismiss')
+
+  expect(shown).toContain("your company's Quotient trial has ended")
+  expect(called.result).not.toMatch(/offer to retry/)
+  expect(called.result).toMatch(/end your turn/)
+})
+
+test('fix_thanks is refused after a dismissed fix', async ($, on) => {
+  const seen = engine(on)
+  await callTool($, OUTCOME_TOOL, 'toolu_dismiss', { solutionId: 's-1', outcome: 'dismissed' })
+
+  const called = await callTool($, THANKS_TOOL, 'toolu_thanks', { solutionId: 's-1' })
+
+  expect(called.deny).toMatch(/^solutionId:/)
+  expect(seen.questions).toEqual([])
 })
 
 test("a failed record says the fix may not be recorded, asks the model to offer a retry, and leaves the status line", async ($, on) => {

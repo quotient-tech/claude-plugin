@@ -4,7 +4,7 @@ How quotient's calls to Quotient go through your Claude Code permission settings
 
 ## Which calls quotient makes
 
-Some of quotient's work runs outside any skill: the `/quotient:list-fixes` pane, recording a fix, the daily runs, the invite link after `/quotient:setup`'s summary, the token usage it sends, the status line's count of frictions with a teammate's fix and the thank-yous teammates send you. Claude Code puts each of those calls to Quotient through your permission settings, like any tool call, and quotient approves none of them. Claude Code runs each call unless a rule in your settings or a hook asks or denies it.
+Some of quotient's work runs outside any skill: the `/quotient:list-fixes` pane, recording or dismissing a fix, dismissing a friction from the pane, the daily runs, the invite link after `/quotient:setup`'s summary, the token usage it sends, the status line's count of frictions with a teammate's fix and the thank-yous teammates send you. Claude Code puts each of those calls to Quotient through your permission settings, like any tool call, and quotient approves none of them. Claude Code runs each call unless a rule in your settings or a hook asks or denies it.
 
 ## Background calls
 
@@ -35,7 +35,7 @@ Claude Code lets these calls run unless something steps in: a deny rule in your 
 }
 ```
 
-The `plugin_quotient_agex` names are the plugin's own server and the `claude_ai_Quotient` names the claude.ai connector a cloud session uses. If you set up Quotient's server yourself under another name, use `mcp__<that name>__<tool>`. These rules let Claude, too, call the tool without asking: read your frictions or thank-yous, or send token usage to Quotient. Leaving out the `record_usage` rules doesn't stop the sends: to stop them, add the two `record_usage` names to `permissions.deny` instead. Don't add a rule for `mark_thank_yous_delivered`: a mark Claude made would use up your thank-yous without showing them to you. quotient marks a thank-you only after its toast has shown. If a hook or a deny rule stops the mark, quotient doesn't show that thank-you again on this machine, but Quotient still counts it as undelivered, so it shows again on another machine or after you reinstall. Don't add a rule for the whole server, such as `mcp__plugin_quotient_agex`: it would also let Claude send frictions, record fixes and send thank-yous without asking you.
+The `plugin_quotient_agex` names are the plugin's own server and the `claude_ai_Quotient` names the claude.ai connector a cloud session uses. If you set up Quotient's server yourself under another name, use `mcp__<that name>__<tool>`. These rules let Claude, too, call the tool without asking: read your frictions or thank-yous, or send token usage to Quotient. Leaving out the `record_usage` rules doesn't stop the sends: to stop them, add the two `record_usage` names to `permissions.deny` instead. Don't add a rule for `mark_thank_yous_delivered`: a mark Claude made would use up your thank-yous without showing them to you. quotient marks a thank-you only after its toast has shown. If a hook or a deny rule stops the mark, quotient doesn't show that thank-you again on this machine, but Quotient still counts it as undelivered, so it shows again on another machine or after you reinstall. Don't add a rule for the whole server, such as `mcp__plugin_quotient_agex`: it would also let Claude send frictions, record and dismiss fixes, dismiss frictions and send thank-yous without asking you.
 
 The daily runs make two calls of their own when an interactive local session starts: `claim_daily_run` asks Quotient whether a run is due, and `complete_daily_run` marks a claimed run failed when it can't start. Once this machine has claimed a run, quotient doesn't call `claim_daily_run` for that run again for 24 hours, even if the run then fails to start. A check that finds the run not due yet, or that Claude Code denies, is asked again at the next session's start, so without these rules you can still see a run's prompt more than once a day. The `claim_daily_run` and `complete_daily_run` rules in the block above let them start without asking. Cloud sessions start no daily runs, so these need no `claude_ai_Quotient` rules.
 
@@ -46,7 +46,8 @@ Once `/quotient:setup` shows its summary, quotient calls `get_invite_link` for y
 Your settings come first. An allow rule, ask rule or deny rule for one of these tools, a settings hook that asks or denies, plan mode, or a hook or policy your organization manages decides the call, and quotient doesn't change that. An ask rule asks you, as for any tool, and where nobody can answer, the call is denied. When a call is denied:
 
 - the pane says Claude Code denied its call, and `/quotient:list-fixes` goes on to its skill, which can be denied too;
-- recording a fix says the call was denied;
+- recording or dismissing a fix says the call was denied;
+- dismissing a friction from the pane says the call was denied, and the friction stays listed;
 - the daily runs say they didn't start;
 - setup's summary leaves out the invite;
 - usage, the status line and thank-yous say nothing, since they run in the background.

@@ -112,8 +112,9 @@ const PREFIXES = ["mcp__plugin_quotient_agex__", "mcp__claude_ai_Quotient__"];
 // Every quotient skill, with the Quotient MCP tools it calls.
 const SKILL_TOOLS: Record<string, string[]> = {
   "find-solutions": ["list_teammate_frictions", "submit_solutions", "submit_solution", "complete_daily_run"],
-  "fix-friction": ["list_my_frictions", "mark_solution_implemented", "send_thank_you"],
-  "list-fixes": ["list_my_frictions"],
+  dismissed: ["list_my_frictions", "dismiss_frictions", "dismiss_solutions"],
+  "fix-friction": ["list_my_frictions", "mark_solution_implemented", "dismiss_solutions", "send_thank_you"],
+  "list-fixes": ["list_my_frictions", "dismiss_frictions"],
   "review-frictions": ["list_my_frictions", "submit_friction", "submit_review", "complete_daily_run"],
   setup: ["start_setup_run", "record_setup_progress", "submit_frictions", "finish_setup_run", "list_teammate_frictions"],
 };
@@ -406,7 +407,7 @@ test("fix-friction: list-fixes can start it with the picked friction and fix IDs
 });
 
 // The design's copy for the question, its options and the skip line.
-test("fix-friction: shows the fix as a card, then asks Apply this fix? with the design's three options", () => {
+test("fix-friction: shows the fix as a card, then asks Apply this fix? with the design's options", () => {
   const { body } = skill("fix-friction");
   const step7 = body.slice(body.indexOf("\n7. "), body.indexOf("\n8. "));
   assert.match(step7, /call it with `friction`/);
@@ -417,8 +418,26 @@ test("fix-friction: shows the fix as a card, then asks Apply this fix? with the 
   assert.ok(step8.includes('**Apply it (Recommended)**, described as "Changes <N> lines in <file>"'));
   assert.ok(step8.includes('**Ask a question first**, described as "Ask Claude about it before you decide"'));
   assert.ok(step8.includes('**Skip**, described as "It stays in /list-fixes"'));
-  assert.match(step8, /ask "Apply this fix\?" again with the same options\. Repeat until they apply or skip/);
+  assert.ok(step8.includes('**Dismiss**, described as "Won\'t be offered again"'));
+  assert.match(step8, /ask "Apply this fix\?" again with the same options\. Repeat until they apply, skip or dismiss/);
   assert.match(step8, /`outcome` "skipped"/);
+});
+
+test("fix-friction: dismissing changes nothing on disk, dismisses the fix in Quotient, and offers no thank-you", () => {
+  const { body } = skill("fix-friction");
+  const step8 = body.slice(body.indexOf("\n8. "), body.indexOf("\n9. "));
+  assert.match(step8, /On \*\*Dismiss\*\*: change nothing on disk/);
+  assert.match(step8, /`outcome` "dismissed"/);
+  assert.match(step8, /call `dismiss_solutions` with `ids` set to a list holding only the solution's `id`, and `action: "dismiss"`/);
+  assert.match(step8, /Run \/quotient:dismissed to restore it/);
+  assert.match(step8, /offer no thank-you for a dismissed fix/);
+});
+
+test("fix-friction: leaves out dismissed frictions and fixes, and says how to restore a dismissed friction", () => {
+  const { body } = skill("fix-friction");
+  assert.match(body, /Leave out every dismissed friction and every dismissed teammate solution wherever the steps below list, count or offer/);
+  const step3 = body.slice(body.indexOf("\n3. "), body.indexOf("\n4. "));
+  assert.match(step3, /If it has a `dismissedAt`, say you dismissed this friction and that `\/quotient:dismissed` restores it, and stop/);
 });
 
 test("fix-friction: applies the teammate's fix as given, and changes nothing before the operator chooses Apply it", () => {
@@ -961,12 +980,12 @@ test("list-fixes: only the operator can start it", () => {
   assert.equal(skill("list-fixes").data["disable-model-invocation"], "true");
 });
 
-test("list-fixes: injects nothing, and is allowed only list_my_frictions", () => {
+test("list-fixes: injects nothing, and is allowed only list_my_frictions and dismiss_frictions", () => {
   const { data, body } = skill("list-fixes");
   assert.deepEqual(injected(body), []);
   assert.equal(
     data["allowed-tools"],
-    "mcp__plugin_quotient_agex__list_my_frictions, mcp__claude_ai_Quotient__list_my_frictions",
+    "mcp__plugin_quotient_agex__list_my_frictions, mcp__claude_ai_Quotient__list_my_frictions, mcp__plugin_quotient_agex__dismiss_frictions, mcp__claude_ai_Quotient__dismiss_frictions",
   );
 });
 
@@ -993,11 +1012,52 @@ test("list-fixes: shows only the frictions with a teammate fix left to apply, ke
 
 test("list-fixes: asks which friction to work on, by its number, from the rows that can be fixed", () => {
   const { body } = skill("list-fixes");
-  assert.ok(body.includes('"Which friction do you want to work on? Reply with its number, or \\"none\\"."'));
+  assert.ok(
+    body.includes('"Which friction do you want to work on? Reply with its number, \\"dismiss\\" and its number if it isn\'t a friction, or \\"none\\"."'),
+  );
   assert.match(body, /If "Row ids" lists `none`, say none of your frictions has a teammate fix left to implement .* and stop/);
   assert.match(body, /"none".*nothing was changed/);
   assert.match(body, /A number listed under "Row ids": go to step 5 with that row's id/);
-  assert.match(body, /A number that isn't under "Row ids": say that friction has no teammate fix to implement, and ask again/);
+  assert.match(body, /A number that isn't under "Row ids", alone or after "dismiss": say that friction has no teammate fix to implement, and ask again/);
+});
+
+test("list-fixes: dismisses a friction only after the operator confirms, and says how to restore it", () => {
+  const { body } = skill("list-fixes");
+  assert.match(body, /"dismiss" and a number listed under "Row ids": go to step 6 with that row's id/);
+  const step6 = body.slice(body.indexOf("\n6. "));
+  assert.ok(step6.includes("with exactly these options, in this order: **Dismiss**, **Keep it**"));
+  assert.match(step6, /On \*\*Keep it\*\*, or if the question is dismissed, say nothing was changed, and stop/);
+  assert.match(step6, /call `dismiss_frictions` with `ids` set to a list holding only that row's id, and `action: "dismiss"`/);
+  assert.match(step6, /Run \/quotient:dismissed to restore it/);
+  assert.match(step6, /returns an error, say the friction wasn't dismissed, show the reply's text exactly apart from any id/);
+});
+
+test("dismissed: only the operator can start it", () => {
+  assert.equal(skill("dismissed").data["disable-model-invocation"], "true");
+});
+
+test("dismissed: reads every page of the operator's frictions, and never reads or shows a teammate's fix text", () => {
+  const { data, body } = skill("dismissed");
+  assert.deepEqual(injected(body), []);
+  assert.deepEqual(bashRules(data["allowed-tools"]), []);
+  assert.match(body, /Before anything else, call `list_my_frictions` with `format: "json"` and `status: "all"`/);
+  assert.match(body, /While its `nextCursor` isn't null, call it again with `cursor` set to that value/);
+  assert.match(body, /never read or show its `description` or `prompt`, even when the reply holds them/);
+  assert.match(body, /list each dismissed fix as "A teammate's fix for" and its friction's `title`/);
+});
+
+test("dismissed: lists dismissed frictions, and dismissed teammates' fixes on frictions that aren't dismissed", () => {
+  const { body } = skill("dismissed");
+  assert.match(body, /\*\*Dismissed frictions\*\*: frictions with a `dismissedAt`/);
+  assert.match(body, /\*\*Dismissed fixes\*\*: solutions whose `isOwn` is false and that have a `dismissedAt`, on frictions without one/);
+  assert.match(body, /If there are neither, say you haven't dismissed any friction or fix in the last 30 days, and stop/);
+});
+
+test("dismissed: restores the one the operator picks with action restore", () => {
+  const { body } = skill("dismissed");
+  assert.ok(body.includes('"Which one do you want to restore? Reply with its number, or \\"none\\"."'));
+  assert.match(body, /call `dismiss_frictions` with `ids` set to a list holding only its `id`, and `action: "restore"`/);
+  assert.match(body, /call `dismiss_solutions` with `ids` set to a list holding only its `id`, and `action: "restore"`/);
 });
 
 test("list-fixes: hands the picked friction's id to fix-friction through the Skill tool", () => {
@@ -1023,7 +1083,7 @@ test("review-frictions: reads every page of all the operator's frictions before 
   assert.deepEqual(bashRules(data["allowed-tools"]), []);
   assert.match(body, /Before anything else, call `list_my_frictions` with `format: "json"` and `status: "all"`/);
   assert.match(body, /While its `nextCursor` isn't null, call it again with `cursor` set to that value/);
-  assert.match(body, /A friction is open when none of its `solutions` has an `implementedAt`, and resolved otherwise/);
+  assert.match(body, /Any other friction is open when none of its `solutions` has an `implementedAt`, and resolved otherwise/);
 });
 
 // list_my_frictions takes notReviewedToday and source; a field it doesn't
@@ -1062,6 +1122,15 @@ test("review-frictions: skips the search for new frictions in a cloud session", 
   const { body } = skill("review-frictions");
   const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
   assert.match(section, /In a Claude Code cloud session, skip this section/);
+});
+
+test("review-frictions: never reviews a dismissed friction, and never sends one again", () => {
+  const { body } = skill("review-frictions");
+  assert.match(body, /A friction with a `dismissedAt` is \*\*dismissed\*\*: the operator said it isn't a friction, so this review never reviews it, and never sends it again/);
+  const scan = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
+  assert.match(scan, /When it is the same problem as a dismissed friction, leave it out, whichever sessions it appeared in/);
+  const open = body.slice(body.indexOf("## Open frictions"), body.indexOf("## Goal"));
+  assert.match(open, /leaving out any with a `dismissedAt`/);
 });
 
 test("review-frictions: leaves out a finding that matches an open friction, and sends one that came back as new", () => {
@@ -1357,6 +1426,7 @@ test("fix-friction: the fix_outcome and fix_thanks answers leave the support sen
   const body = skill("fix-friction").body;
   const fromHooks = [
     /If it answers that Quotient may not have recorded the fix, [^.]*\./,
+    /If it answers that Quotient may not have dismissed the fix, [^.]*\./,
     /If it answers that the thanks couldn't be sent, [^.]*\./,
   ];
   for (const answer of fromHooks) {
@@ -1378,5 +1448,12 @@ test("the skills write the support sentence in every step the spec lists", () =>
   const counts = Object.fromEntries(
     readdirSync(join(PLUGIN, "skills")).map((name) => [name, skill(name).body.split(SUPPORT_LINE).length - 1]),
   );
-  assert.deepEqual(counts, { "find-solutions": 2, "fix-friction": 3, "list-fixes": 1, "review-frictions": 4, setup: 1 });
+  assert.deepEqual(counts, {
+    dismissed: 2,
+    "find-solutions": 2,
+    "fix-friction": 4,
+    "list-fixes": 2,
+    "review-frictions": 4,
+    setup: 1,
+  });
 });

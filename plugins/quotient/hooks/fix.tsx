@@ -1,9 +1,9 @@
 // The main-thread half of fixing a friction with a teammate's fix. The
 // fix-friction skill calls fix_card to show the fix before asking whether
-// to apply it, fix_outcome once the operator applied or skipped it, and
-// fix_thanks once an applied fix is recorded. The mod draws their rows,
-// records an applied fix in Quotient, offers a thank-you for it, and keeps
-// the pane's rows and the status line current.
+// to apply it, fix_outcome once the operator applied, skipped or dismissed
+// it, and fix_thanks once an applied fix is recorded. The mod draws their
+// rows, records an applied or dismissed fix in Quotient, offers a thank-you
+// for an applied one, and keeps the pane's rows and the status line current.
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
@@ -26,7 +26,7 @@ const THANKS_TOOL = 'mcp__quotient__fix_thanks'
 // The tools' names aren't in the generated tool types until a session has
 // registered them, so the hooks match them by pattern.
 const FIX_TOOLS = /^mcp__quotient__fix_(card|outcome|thanks)$/
-const OUTCOMES = ['applied', 'skipped'] as const
+const OUTCOMES = ['applied', 'skipped', 'dismissed'] as const
 // The model records a fix with these itself where the fix tools draw nothing,
 // as in a cloud session.
 const MARK_TOOLS = /^mcp__(plugin_quotient_agex|claude_ai_Quotient)__mark_solution_implemented$/
@@ -44,6 +44,9 @@ const DIVIDER_LENGTH = 500
 const CARD_SHOWN =
   'The card is shown to the operator. Now ask "Apply this fix?" with the AskUserQuestion tool, as the fix-friction skill says, and write nothing before it.'
 const SKIPPED_SHOWN = 'The operator sees that the fix was skipped. End your turn without writing anything else.'
+const DISMISSED_SHOWN = 'The operator sees that the fix was dismissed. End your turn without writing anything else.'
+const TRIAL_ENDED_DISMISS_RESULT =
+  "Quotient didn't dismiss the fix because your company's Quotient trial has ended. Tell the operator that in one line, then end your turn: don't retry or call any other quotient tool."
 const TRIAL_ENDED_REASON = "your company's Quotient trial has ended"
 const TRIAL_ENDED_RESULT =
   "The edit is in place, but Quotient didn't record it because your company's Quotient trial has ended. Tell the operator that in one line, then end your turn: don't retry or call any other quotient tool."
@@ -68,6 +71,7 @@ const LONG_NOTE = 'Keep it under 80 characters, or choose Skip.'
 const LIST_PANE = 'frictions'
 const CLOSING_IN_PANE = 'Your other fixes are still in the side pane. Run /list-fixes to open it again anytime.'
 const CLOSING = 'You have other fixes waiting. Run /list-fixes to see them.'
+export const DISMISSED_NOTE = "It won't be offered again. Run /quotient:dismissed to restore it."
 
 const CARD_SCHEMA = {
   type: 'object',
@@ -93,7 +97,10 @@ const OUTCOME_SCHEMA = {
   type: 'object',
   properties: {
     solutionId: { type: 'string', description: "The solution's id, from list_my_frictions" },
-    outcome: { enum: OUTCOMES, description: 'applied once the edit is in place, or skipped' },
+    outcome: {
+      enum: OUTCOMES,
+      description: "applied once the edit is in place, skipped, or dismissed when the operator doesn't want it offered again",
+    },
   },
   required: ['solutionId', 'outcome'],
 }
@@ -108,7 +115,7 @@ const THANKS_SCHEMA = {
 
 // Change a tag when its value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
-const drawn = atom({ plugin: 'quotient', key: 'fixDrawn' } as const, {} as FixDrawn, { shape: 'fix-drawn-4' })
+const drawn = atom({ plugin: 'quotient', key: 'fixDrawn' } as const, {} as FixDrawn, { shape: 'fix-drawn-5' })
 const implemented = atom({ plugin: 'quotient', key: 'fixesImplemented' } as const, 0)
 // Set only when a fix is recorded, and cleared once the operator answers, so
 // a thank-you is offered once and only for a fix Quotient has recorded.
@@ -190,7 +197,9 @@ export function checkOutcome(
   if (typeof solutionId !== 'string' || !PLAIN_ID.test(solutionId)) {
     return { error: 'solutionId: must be a solution id from frictions mine' }
   }
-  if (!OUTCOMES.includes(outcome as (typeof OUTCOMES)[number])) return { error: 'outcome: must be applied or skipped' }
+  if (!OUTCOMES.includes(outcome as (typeof OUTCOMES)[number])) {
+    return { error: 'outcome: must be applied, skipped or dismissed' }
+  }
   return { value: { solutionId, outcome: outcome as (typeof OUTCOMES)[number] } }
 }
 
@@ -255,6 +264,39 @@ async function callQuotient(
 async function record($: EngineInterface, solutionId: string): Promise<'recorded' | Failure> {
   const reply = await callQuotient($, 'mark_solution_implemented', { solutionId }, solutionId)
   return 'error' in reply ? reply : 'recorded'
+}
+
+/**
+ * Dismisses a teammate's fix in Quotient, so it isn't offered again.
+ *
+ * @param $ - The engine
+ * @param solutionId - The solution's id
+ * @returns `dismissed`, or why it wasn't
+ */
+async function dismiss($: EngineInterface, solutionId: string): Promise<'dismissed' | Failure> {
+  const reply = await callQuotient($, 'dismiss_solutions', { ids: [solutionId], action: 'dismiss' }, solutionId)
+  if ('error' in reply) return reply
+  return isDismissed(reply.text, solutionId) ? 'dismissed' : { error: "Quotient's reply couldn't be read", hasSupport: true }
+}
+
+/**
+ * Tells whether `dismiss_solutions`'s reply says Quotient dismissed the fix.
+ *
+ * @param text - The reply's text
+ * @param solutionId - The solution's id
+ * @returns Whether the fix's status is `recorded` or `alreadyRecorded`
+ */
+export function isDismissed(text: string | undefined, solutionId: string): boolean {
+  try {
+    const { solutions } = JSON.parse(text ?? '') as { solutions?: unknown }
+    if (!Array.isArray(solutions)) return false
+    const outcome = solutions.find(one => (one as { solutionId?: unknown } | null)?.solutionId === solutionId) as
+      | { status?: unknown }
+      | undefined
+    return outcome?.status === 'recorded' || outcome?.status === 'alreadyRecorded'
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -386,6 +428,24 @@ async function answerOutcome(
     await show({ kind: 'skipped' })
     await update($, working, () => null)
     return { result: SKIPPED_SHOWN }
+  }
+
+  if (outcome === 'dismissed') {
+    const dismissed = await dismiss($, solutionId)
+    if (typeof dismissed === 'object' && dismissed.error === TRIAL_ENDED_REASON) {
+      await show({ kind: 'notDismissed', error: dismissed.error, hasSupport: false })
+      return { result: TRIAL_ENDED_DISMISS_RESULT }
+    }
+    if (typeof dismissed === 'object') {
+      await show({ kind: 'notDismissed', error: dismissed.error, hasSupport: dismissed.hasSupport })
+      return {
+        result: `Quotient may not have dismissed the fix: ${dismissed.error}. Tell the operator it may be offered again, and offer to retry. On yes, call fix_outcome again with the same solution.`,
+      }
+    }
+    await update($, working, () => null)
+    await show({ kind: 'dismissed' })
+    if (await isListOpen($)) await refreshRows($)
+    return { result: DISMISSED_SHOWN }
   }
 
   const recorded = await record($, solutionId)
@@ -622,6 +682,27 @@ function cardTree({ Box, Text }: Els, card: FixCard) {
 function outcomeTree({ Box, Text }: Els, shown: Exclude<FixDrawn[string], { kind: 'card' }>) {
   if (shown.kind === 'thanks') return thanksTree({ Box, Text }, shown)
   if (shown.kind === 'skipped') return <Text dimColor>Skipped. It stays in /list-fixes.</Text>
+  if (shown.kind === 'dismissed') {
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text color="success">●</Text> <Text bold>Fix dismissed</Text>
+        </Text>
+        <Text dimColor>{`  ${DISMISSED_NOTE}`}</Text>
+      </Box>
+    )
+  }
+  if (shown.kind === 'notDismissed') {
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text color="warning">●</Text> <Text bold>Fix may not be dismissed</Text>
+        </Text>
+        <Text dimColor>{`  ${shown.error}`}</Text>
+        {shown.hasSupport && <Text dimColor>{`  ${SUPPORT}`}</Text>}
+      </Box>
+    )
+  }
   if (shown.kind === 'notRecorded') {
     return (
       <Box flexDirection="column">
@@ -655,7 +736,7 @@ export const FIX_TOOLS_SPECS = [
   {
     name: 'fix_outcome',
     description:
-      "Records in Quotient that the operator applied a teammate's fix, or shows that they skipped it. Call it once the edit is in place, or once they choose Skip, as the fix-friction skill says.",
+      "Records in Quotient that the operator applied or dismissed a teammate's fix, or shows that they skipped it. Call it once the edit is in place, or once they choose Skip or Dismiss, as the fix-friction skill says.",
     inputSchema: OUTCOME_SCHEMA,
     isDeferred: false,
   },

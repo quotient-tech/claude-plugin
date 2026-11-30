@@ -20,6 +20,9 @@ import { isQuotientSkill } from './sandbox'
 // The commands that show teammates' fixes, and those that must never see them.
 const SHOWS_FIXES = ['fix-friction', 'list-fixes']
 export const HIDES_FIXES = ['review-frictions', 'setup']
+// Commands that never need teammates' text but can follow a command that
+// showed it: they hide it from here on, without refusing to start.
+const HIDES_QUIETLY = ['dismissed']
 // Filtering stops new teammate text, but can't take back what the
 // conversation already holds.
 export const SHOWN_ALREADY =
@@ -70,8 +73,10 @@ export function checkNotice(
 }
 
 /**
- * Cuts each teammate's fix in a `list_my_frictions` reply down to `isOwn`
- * and `implementedAt`, leaving the operator's own frictions and fixes whole.
+ * Cuts each teammate's fix in a `list_my_frictions` reply down to `isOwn`,
+ * `implementedAt` and `dismissedAt`, leaving the operator's own frictions and
+ * fixes whole. A dismissed fix keeps its id too, so /quotient:dismissed can
+ * restore it without reading what it says.
  *
  * @param text - The reply as the model would read it
  * @returns The reply without teammates' text, or null when it isn't a page of frictions
@@ -94,8 +99,10 @@ export function withoutTeammateText(text: string): string | null {
       ...(friction as Record<string, unknown>),
       solutions: solutions.map(solution => {
         if (typeof solution !== 'object' || solution === null) return null
-        const { isOwn, implementedAt } = solution as Record<string, unknown>
-        return isOwn === true ? solution : { isOwn: false, implementedAt: implementedAt ?? null }
+        const { id, isOwn, implementedAt, dismissedAt } = solution as Record<string, unknown>
+        if (isOwn === true) return solution
+        const cut = { isOwn: false, implementedAt: implementedAt ?? null, dismissedAt: dismissedAt ?? null }
+        return typeof dismissedAt === 'string' ? { id, ...cut } : cut
       }),
     }
   })
@@ -168,7 +175,7 @@ async function hidesTeammateText($: EngineInterface): Promise<boolean> {
  */
 async function noteCommand($: EngineInterface, name: unknown, canShow: boolean): Promise<void> {
   if (canShow && isQuotientSkill(name, SHOWS_FIXES)) await update($, mode, () => 'shows' as const)
-  else if (isQuotientSkill(name, HIDES_FIXES, true)) await update($, mode, () => 'hides' as const)
+  else if (isQuotientSkill(name, [...HIDES_FIXES, ...HIDES_QUIETLY], true)) await update($, mode, () => 'hides' as const)
 }
 
 /**
@@ -177,7 +184,7 @@ async function noteCommand($: EngineInterface, name: unknown, canShow: boolean):
  * @param on - Adds the module's hooks
  */
 export function registerTeammateText(on: On): void {
-  on('command.run', { command: [...SHOWS_FIXES, ...HIDES_FIXES].map(name => `quotient:${name}`) }, async ($, e, next) => {
+  on('command.run', { command: [...SHOWS_FIXES, ...HIDES_FIXES, ...HIDES_QUIETLY].map(name => `quotient:${name}`) }, async ($, e, next) => {
     const shown = await read($, shownIn)
     if (shown !== null && isQuotientSkill(e.command, HIDES_FIXES, true) && shown === (await $.session.id())) {
       return { text: SHOWN_ALREADY }
