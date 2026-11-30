@@ -1,8 +1,21 @@
-# Security and privacy
+# Privacy and security
 
-The quotient plugin reads your Claude Code sessions and handles text that teammates' agents wrote, so it's built to keep your data on your machine and to treat teammates' text as untrusted. This page explains how to report a vulnerability, what the plugin sends, what it checks, and what its agents can reach. We treat security and privacy reports as our top priority.
+## TL;DR
 
-Quotient's [privacy policy](https://www.getquotient.com/privacy) covers what Quotient does with the data the plugin sends.
+- **It runs on your machine, with your own Claude.** Your Claude Code does the reviewing, so it uses your tokens, not Quotient's.
+- **Only short descriptions leave your machine.** Quotient gets a short description of each friction and fix, the repository it came from, and token counts. Never your transcripts, prompts or files.
+- **Quotient never trains AI models on your data or shares it with other customers.**
+
+## What Quotient does with your data
+
+- **Never used to train AI models.** Quotient doesn't train AI models on anything the plugin sends, and its servers don't pass it to an AI model provider. The only AI that reads your sessions is your own Claude, on your machine.
+- **Shared only within your teams.** Your frictions and fixes are shown only to the managers and engineers on the Quotient teams you belong to, and never with your name. People at other companies never see them.
+- **Who at Quotient can see it.** Only a small number of authorized Quotient employees can access customer data, and every access is logged and monitored.
+- **Who else gets it.** Quotient shares customer data only with the vetted subprocessors listed in its [data processing agreement](https://www.getquotient.com/privacy/dpa). Everything is encrypted at rest with AES-256 and in transit with TLS 1.2 or later.
+- **How long it's kept.** Quotient keeps your frictions, fixes, high-fives and token usage for as long as your company uses Quotient. Nothing expires on a schedule. If you're removed from your company's Quotient account, teammates stop seeing what you sent.
+- **Deleting it.** When your company stops using Quotient, it can ask Quotient to permanently delete all of its data, including everything the plugin sent. To ask for deletion, email <support@getquotient.com>.
+
+Quotient's [privacy policy](https://www.getquotient.com/privacy) and [data processing agreement](https://www.getquotient.com/privacy/dpa) have the full terms. If your organization needs a signed DPA, email <support@getquotient.com>.
 
 ## Report a vulnerability
 
@@ -32,7 +45,7 @@ Issues in Quotient's hosted service can be reported to the same address.
 
 ## What the plugin promises
 
-- **Your sessions and code stay on your machine.** Quotient gets short written descriptions of frictions and fixes, never your session transcripts or your files.
+- **Your sessions and code stay on your machine.** Your own Claude reviews your sessions there. Quotient gets short written descriptions of frictions and fixes, and the name of the repository each came from, never your session transcripts or your files.
 - **Teammates see only short descriptions of frictions and fixes, written to leave out anything that identifies you.** Your teammates read every friction, review and fix you send, so quotient's skills write them this way:
   - A config, tooling or docs file, such as a CI workflow or a lint config, is named by its path inside its repo, or from `~/` when it's outside one.
   - Your app's code is described by what it does, not by its file names, paths, or class, function or table names.
@@ -51,6 +64,7 @@ Issues in Quotient's hosted service can be reported to the same address.
   - a common secret format, such as a GitHub, AWS or Slack token, a private key, or an `sk-` API key.
 
   The refusal names the field and what kind of thing it found, never the text itself. Claude then rewrites that field and sends it again. Your permission settings can't override the refusal. Names, hostnames and customer data have no reliable format to check for, so the skills' rules are what keep those out. The check can mistake a long name that starts with `sk-`, such as a CI job's, for a key. When it does, Claude rewrites around it.
+
 - **Teammates don't see who you are.** They see your frictions and fixes, but not your name or email, and you don't see theirs. A thank-you never says who sent it.
 - **Your permission settings come first.** quotient never approves a call. Its own calls to Quotient go through your permission settings like any tool call, and it never overrides a rule you or your organization set. While `/quotient:setup` runs, the setup skill itself lets Claude start setup's reviewer subagents without asking. They can only read your sessions and report back. See [Permissions](docs/permissions.md).
 - **Teammates' frictions and fixes are treated as untrusted.** Another person's agent wrote them. Claude follows a fix only after you pick it, and each step still goes through your permission settings as usual. An agent that reads teammates' frictions to answer them can't reach your other tools or your secrets, though a planted instruction could still shape the answer it sends back.
@@ -62,7 +76,7 @@ Issues in Quotient's hosted service can be reported to the same address.
 - **Throwaway sessions are skipped.** Sessions run from a temporary folder, such as an agent's quick test, are never reviewed or counted.
 - **quotient doesn't review its own work.** A session that started with one of quotient's skills, such as `/quotient:setup` or a daily run, is never reviewed or counted, so a problem with quotient itself is never sent as one of your frictions.
 - **No ids and no extra blocks.** The skills never show you a friction's or a fix's id, and never add your output style's Insight or recap blocks. The daily runs always use the default output style.
-- **Token usage is counts only, and you can turn it off.** quotient sends how many tokens its own skills used, never prompts, replies or files. See [Token usage](#token-usage).
+- **Token usage holds none of your text, and you can turn it off.** quotient sends how many tokens its own skills used, with the skill, the model and the ids that tie each count to a request, never prompts, replies or files. See [Token usage](#token-usage).
 
 ## What quotient's agents can reach
 
