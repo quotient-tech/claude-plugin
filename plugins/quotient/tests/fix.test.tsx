@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { withoutSolution } from '../hooks/fix'
 import { SUPPORT } from '../hooks/text'
 import type { FrictionRow } from '../types'
 import { denial } from './fixtures/denial'
@@ -598,6 +599,28 @@ test('dismissing dismisses the fix in Quotient, says how to restore it, refreshe
   expect(shown).toContain("It won't be offered again. Run /quotient:dismissed to restore it.")
   expect(seen.status).toEqual([])
   expect(outline).toBeUndefined()
+})
+
+test('when the re-read after a dismissal is denied, the open pane still stops offering the dismissed fix', async ($, on) => {
+  engine(on, { openPanes: ['frictions'], rowsDenied: true })
+  const pane = await pickFix($)
+
+  await callTool($, OUTCOME_TOOL, 'toolu_dismiss', { solutionId: 's-1', outcome: 'dismissed' })
+  await expect(pane.press({ key: 'fr-1' })).rejects.toThrow(/no implementation for ui\.focus/)
+  const buttons = (await pane.findAll({ type: 'Button' })).map(button => button.key)
+  await pane.unmount()
+
+  expect(buttons).not.toContain('fix:s-1')
+  expect(buttons).toContain('fix:s-2')
+})
+
+test('dropping a dismissed fix drops its row only when no fix is left to apply', () => {
+  const onlyDone = { ...DONE_ROW, id: 'fr-2', solutions: [{ ...ROW.solutions[0]!, isImplemented: true }, { ...ROW.solutions[1]!, id: 's-3' }] }
+
+  const left = withoutSolution([ROW, onlyDone], 's-3')
+
+  expect(left.map(row => row.id)).toEqual(['fr-1'])
+  expect(withoutSolution([ROW], 's-1')[0]?.solutions.map(solution => solution.id)).toEqual(['s-2'])
 })
 
 test('a fix Quotient already had dismissed counts as dismissed', async ($, on) => {

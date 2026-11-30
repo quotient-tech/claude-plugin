@@ -365,6 +365,19 @@ async function refreshRows($: EngineInterface): Promise<void> {
 }
 
 /**
+ * Drops a fix from the pane's rows, and any row left with no fix to apply.
+ *
+ * @param list - The pane's rows
+ * @param solutionId - The fix's id
+ * @returns The rows without it
+ */
+export function withoutSolution(list: FrictionRow[], solutionId: string): FrictionRow[] {
+  return list
+    .map(row => ({ ...row, solutions: row.solutions.filter(solution => solution.id !== solutionId) }))
+    .filter(row => row.solutions.some(solution => !solution.isImplemented))
+}
+
+/**
  * Sets the fixes' part of the status line and shows the line.
  *
  * @param $ - The engine
@@ -444,6 +457,9 @@ async function answerOutcome(
     }
     await update($, working, () => null)
     await show({ kind: 'dismissed' })
+    // Dropped here first, so the pane never offers it again even when the
+    // re-read below fails and keeps the rows it has.
+    await update($, rows, list => withoutSolution(list, solutionId))
     if (await isListOpen($)) await refreshRows($)
     return { result: DISMISSED_SHOWN }
   }

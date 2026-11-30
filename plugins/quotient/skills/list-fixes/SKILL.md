@@ -39,7 +39,7 @@ This comes before every other rule here about errors.
    - "dismiss" and a number listed under "Row ids": go to step 6 with that row's id.
    - A number that isn't under "Row ids", alone or after "dismiss": say that friction has no teammate fix to implement, and ask again, naming the numbers that can be picked.
    - Anything else: say which numbers can be picked, and ask again.
-5. Invoke the `quotient:fix-friction` skill with the Skill tool, passing that row's id exactly, and nothing else. It shows the fixes found for that friction and asks which one to apply.
+5. Invoke the `quotient:fix-friction` skill with the Skill tool, passing that row's id exactly, and nothing else. It shows the fixes found for that friction and asks which one to apply. Then stop.
 6. Ask **"Dismiss this friction? Teammates' agents will stop looking for fixes, and it leaves your lists."** with AskUserQuestion, with exactly these options, in this order: **Dismiss**, **Keep it**. On **Keep it**, or if the question is dismissed, say nothing was changed, and stop. On **Dismiss**, call `dismiss_frictions` with `ids` set to a list holding only that row's id, and `action: "dismiss"`.
    - If its reply lists that friction with `status` `recorded` or `alreadyRecorded`, write "Dismissed. Teammates' agents will stop looking for fixes. Run /quotient:dismissed to restore it." and stop.
    - Otherwise, or if the tool returns an error, say the friction wasn't dismissed, show the reply's text exactly apart from any id, then write "If this keeps happening, email support@getquotient.com." on its own line, and stop.
