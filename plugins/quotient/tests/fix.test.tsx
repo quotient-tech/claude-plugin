@@ -21,6 +21,7 @@ const SENT_REPLY = '{"id":"n-1","solutionId":"s-1","createdAt":"2026-11-05T21:00
 const LIST = 'quotient:list-fixes'
 const DISMISSED_REPLY = '{"solutions":[{"solutionId":"s-1","status":"recorded"}]}'
 const PARTLY_REFUSED_REPLY = '{"solutions":[{"solutionId":"s-1","status":"refused"},{"solutionId":"s-2","status":"recorded"}]}'
+const OTHER_DISMISSED_REPLY = '{"solutions":[{"solutionId":"s-2","status":"recorded"}]}'
 const DISMISSED_SHOWN = 'The operator sees that the fix was dismissed. End your turn without writing anything else.'
 const CARD_SHOWN =
   'The card is shown to the operator. Now ask "Apply this fix?" with the AskUserQuestion tool, as the fix-friction skill says, and write nothing before it.'
@@ -62,6 +63,12 @@ const DONE_ROW: FrictionRow = {
   solutions: [{ ...ROW.solutions[0]!, isImplemented: true }, ROW.solutions[1]!],
 }
 
+const RESTORED_ROW: FrictionRow = {
+  ...ROW,
+  status: '3 fixes',
+  solutions: [...ROW.solutions, { id: 's-3', description: 'Pin the ESLint version', found: '2026-10-30', isImplemented: false }],
+}
+
 const ALL_DONE_ROW: FrictionRow = {
   ...ROW,
   status: '2 of 2 done',
@@ -77,6 +84,7 @@ const ALL_DONE_ROW: FrictionRow = {
  * @param opts.markRejects - How `mark_solution_implemented` rejects: denied by Claude Code, or failed otherwise
  * @param opts.rowsDenied - Whether Claude Code denies every `list_my_frictions` read after the pane's first
  * @param opts.isAllDoneAfter - Whether every read after the first finds each fix implemented, so nothing is left to fix
+ * @param opts.rowAfter - The row every read after the first finds, in place of the default ones
  * @returns The tools registered, the Quotient tools called (with a solution's
  *   id after a mark), the status lines set and the debug log's lines
  */
@@ -94,6 +102,7 @@ function engine(
     openPanes?: string[]
     isNoneLeft?: boolean
     isAllDoneAfter?: boolean
+    rowAfter?: FrictionRow
   } = {},
 ) {
   rowsFail = false
@@ -191,7 +200,7 @@ function engine(
       return { value: { content: [{ type: 'text', text: "Quotient couldn't complete this request" }], isError: true } }
     }
     const isFirst = rowReads++ === 0
-    const read = isFirst ? ROW : opts.isAllDoneAfter === true ? ALL_DONE_ROW : DONE_ROW
+    const read = isFirst ? ROW : (opts.rowAfter ?? (opts.isAllDoneAfter === true ? ALL_DONE_ROW : DONE_ROW))
     const text = JSON.stringify({ frictions: [opts.isNoneLeft === true ? { ...read, isFixable: false } : read], nextCursor: null })
     return { value: { content: [{ type: 'text', text }], isError: false } }
   })
@@ -478,7 +487,7 @@ for (const reply of ['error', 'denied'] as const) {
 function dismissAsModel(
   on: On,
   tool: string,
-  reply: 'recorded' | 'partlyRefused' | 'error' | 'denied',
+  reply: 'recorded' | 'partlyRefused' | 'otherRecorded' | 'error' | 'denied',
   action: 'dismiss' | 'restore' = 'dismiss',
 ) {
   let sent = 0
@@ -488,9 +497,10 @@ function dismissAsModel(
     sent += 1
     if (reply === 'denied') return { deny: 'denied by a test' }
     if (reply === 'error') return { result: 'failed', text: "Quotient couldn't complete this request", isError: true as const }
-    return { result: 'ran', text: reply === 'partlyRefused' ? PARTLY_REFUSED_REPLY : DISMISSED_REPLY } as never
+    const text = { recorded: DISMISSED_REPLY, partlyRefused: PARTLY_REFUSED_REPLY, otherRecorded: OTHER_DISMISSED_REPLY }[reply]
+    return { result: 'ran', text } as never
   })
-  const ids = reply === 'partlyRefused' ? ['s-1', 's-2'] : ['s-1']
+  const ids = { recorded: ['s-1'], partlyRefused: ['s-1', 's-2'], otherRecorded: ['s-2'], error: ['s-1'], denied: ['s-1'] }[reply]
   return { call: ($: Api) => callTool($, tool, 'toolu_dismiss', { ids, action }), sends: () => sent }
 }
 
@@ -548,15 +558,31 @@ test('a dismiss_solutions call that Quotient refuses for the picked fix but reco
   expect(other.deny).toMatch(/^solutionId: isn't the fix the operator picked in the pane/)
 })
 
-test(`a fix the model restores reads the open pane's rows again`, async ($, on) => {
-  const seen = engine(on, { openPanes: ['frictions'] })
+test('a dismiss_solutions call that dismisses only another fix keeps the pick', async ($, on) => {
+  engine(on, { openPanes: ['frictions'] })
+  const { call } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', 'otherRecorded')
+  const pane = await pickFix($)
+
+  await call($)
+  const other = await callTool($, OUTCOME_TOOL, 'toolu_other', { solutionId: 's-2', outcome: 'skipped' })
+  await pane.unmount()
+
+  expect(other.deny).toMatch(/^solutionId: isn't the fix the operator picked in the pane/)
+})
+
+test('a fix the model restores shows in the open pane again, and the pick is kept', async ($, on) => {
+  const seen = engine(on, { openPanes: ['frictions'], rowAfter: RESTORED_ROW })
   const { call } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', 'recorded', 'restore')
   const pane = await pickFix($)
 
   await call($)
+  const paneText = (await pane.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+  const other = await callTool($, OUTCOME_TOOL, 'toolu_other', { solutionId: 's-2', outcome: 'skipped' })
   await pane.unmount()
 
   expect(seen.asked).toEqual(['list_my_frictions', 'list_my_frictions'])
+  expect(paneText).toContain('3 fixes')
+  expect(other.deny).toMatch(/^solutionId: isn't the fix the operator picked in the pane/)
 })
 
 for (const reply of ['error', 'denied'] as const) {
