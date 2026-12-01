@@ -22,6 +22,7 @@ const LIST = 'quotient:list-fixes'
 const DISMISSED_REPLY = '{"solutions":[{"solutionId":"s-1","status":"recorded"}]}'
 const PARTLY_REFUSED_REPLY = '{"solutions":[{"solutionId":"s-1","status":"refused"},{"solutionId":"s-2","status":"recorded"}]}'
 const OTHER_DISMISSED_REPLY = '{"solutions":[{"solutionId":"s-2","status":"recorded"}]}'
+const BOTH_RESTORED_REPLY = '{"solutions":[{"solutionId":"s-1","status":"recorded"},{"solutionId":"s-3","status":"recorded"}]}'
 const DISMISSED_SHOWN = 'The operator sees that the fix was dismissed. End your turn without writing anything else.'
 const CARD_SHOWN =
   'The card is shown to the operator. Now ask "Apply this fix?" with the AskUserQuestion tool, as the fix-friction skill says, and write nothing before it.'
@@ -487,7 +488,7 @@ for (const reply of ['error', 'denied'] as const) {
 function dismissAsModel(
   on: On,
   tool: string,
-  reply: 'recorded' | 'partlyRefused' | 'otherRecorded' | 'error' | 'denied',
+  reply: 'recorded' | 'partlyRefused' | 'otherRecorded' | 'bothRecorded' | 'error' | 'denied',
   action: 'dismiss' | 'restore' = 'dismiss',
 ) {
   let sent = 0
@@ -497,10 +498,22 @@ function dismissAsModel(
     sent += 1
     if (reply === 'denied') return { deny: 'denied by a test' }
     if (reply === 'error') return { result: 'failed', text: "Quotient couldn't complete this request", isError: true as const }
-    const text = { recorded: DISMISSED_REPLY, partlyRefused: PARTLY_REFUSED_REPLY, otherRecorded: OTHER_DISMISSED_REPLY }[reply]
+    const text = {
+      recorded: DISMISSED_REPLY,
+      partlyRefused: PARTLY_REFUSED_REPLY,
+      otherRecorded: OTHER_DISMISSED_REPLY,
+      bothRecorded: BOTH_RESTORED_REPLY,
+    }[reply]
     return { result: 'ran', text } as never
   })
-  const ids = { recorded: ['s-1'], partlyRefused: ['s-1', 's-2'], otherRecorded: ['s-2'], error: ['s-1'], denied: ['s-1'] }[reply]
+  const ids = {
+    recorded: ['s-1'],
+    partlyRefused: ['s-1', 's-2'],
+    otherRecorded: ['s-2'],
+    bothRecorded: ['s-1', 's-3'],
+    error: ['s-1'],
+    denied: ['s-1'],
+  }[reply]
   return { call: ($: Api) => callTool($, tool, 'toolu_dismiss', { ids, action }), sends: () => sent }
 }
 
@@ -570,9 +583,10 @@ test('a dismiss_solutions call that dismisses only another fix keeps the pick', 
   expect(other.deny).toMatch(/^solutionId: isn't the fix the operator picked in the pane/)
 })
 
+// The restore names the picked fix too, so a restore that ends the pick fails here.
 test('a fix the model restores shows in the open pane again, and the pick is kept', async ($, on) => {
   const seen = engine(on, { openPanes: ['frictions'], rowAfter: RESTORED_ROW })
-  const { call } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', 'recorded', 'restore')
+  const { call } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', 'bothRecorded', 'restore')
   const pane = await pickFix($)
 
   await call($)
