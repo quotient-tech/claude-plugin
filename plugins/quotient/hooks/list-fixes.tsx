@@ -8,7 +8,7 @@ import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
 import type { FixInProgress, FrictionRow, FrictionView, SolutionRow, TeammateTextMode } from '../types'
-import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor } from './state'
+import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, trialLabel } from './state'
 import { DENIED_HELP, plural, SUPPORT } from './text'
 import { impactLabel } from './impact'
 
@@ -66,6 +66,10 @@ const working = atom({ plugin: 'quotient', key: 'working' } as const, null as Fi
 // Shared with teammate-text.ts and guard.ts: a fix picked here shows its
 // teammate's text to fix-friction, the only flow that applies it.
 const textMode = atom({ plugin: 'quotient', key: 'teammateTextMode' } as const, null as TeammateTextMode)
+// How long the company's trial has left, counted when the command last read
+// the rows, so a pane left open past midnight shows yesterday's count until
+// the command runs again; null when there's no trial.
+const trial = atom({ plugin: 'quotient', key: 'trialLabel' } as const, null as string | null)
 
 // The row holding the focus ring, as the last ui.focus left it, and the
 // pane's scroll offset and width, as last drawn. Nothing is drawn from them,
@@ -91,14 +95,18 @@ async function findServer($: EngineInterface): Promise<string | null> {
  * Reads every page of the operator's frictions from Quotient's MCP server.
  *
  * @param $ - The engine
- * @returns The rows; `trialEnded` when Quotient refused for an ended trial;
- *   null when there's no server to read from or any page isn't rows
+ * @returns The rows and when the company's trial ends; `trialEnded` when
+ *   Quotient refused for an ended trial; null when there's no server to read
+ *   from or any page isn't rows
  * @throws When the tool call rejects
  */
-async function readRows($: EngineInterface): Promise<FrictionRow[] | typeof TRIAL_ENDED | null> {
+async function readRows(
+  $: EngineInterface,
+): Promise<{ list: FrictionRow[]; trialEndsAt: string | null } | typeof TRIAL_ENDED | null> {
   const server = await findServer($)
   if (server === null) return null
   const list: FrictionRow[] = []
+  let endsAt: string | null = null
   let cursor: string | null = null
   do {
     const result = await $.mcp.call(server, 'list_my_frictions', cursor === null ? { format: 'rows' } : { format: 'rows', cursor })
@@ -109,9 +117,10 @@ async function readRows($: EngineInterface): Promise<FrictionRow[] | typeof TRIA
       return null
     }
     list.push(...page.frictions)
+    endsAt = page.trialEndsAt
     cursor = page.nextCursor
   } while (cursor !== null)
-  return list
+  return { list, trialEndsAt: endsAt }
 }
 
 /**
@@ -331,17 +340,30 @@ function symbolColor(symbol: string): 'error' | 'warning' | undefined {
 }
 
 /**
- * Draws the header band, the same in every view. The title is padded to the
- * pane's width, so the band's color runs the full width.
+ * Draws the header band, the same in every view: the title, and on the right
+ * how long the company's trial has left. The text is padded to the pane's
+ * width, so the band's color runs the full width. A pane too narrow for both
+ * shows only the title.
  *
  * @param els - The surface's elements
  * @param columns - The pane's body width
+ * @param trial - How long the trial has left, or null when there's no trial
  * @returns The band
  */
-function headerTree({ Box, Text }: Els, columns: number) {
+function headerTree({ Box, Text }: Els, columns: number, trial: string | null) {
+  const width = columns - 2
+  const fits = trial !== null && TITLE.length + 1 + trial.length <= width
   return (
     <Box backgroundColor="subtle" paddingX={1}>
-      <Text bold>{TITLE.padEnd(Math.max(TITLE.length, columns - 2))}</Text>
+      {fits ? (
+        <>
+          <Text bold>{TITLE}</Text>
+          <Text>{' '.repeat(width - TITLE.length - trial.length)}</Text>
+          <Text dimColor>{trial}</Text>
+        </>
+      ) : (
+        <Text bold>{TITLE.padEnd(Math.max(TITLE.length, width))}</Text>
+      )}
     </Box>
   )
 }
@@ -457,9 +479,9 @@ export const registerListFixes: Register = on => {
     // Listing again ends a fix picked earlier whose flow never ended, even
     // when the list then falls back to text or has nothing to show.
     await update($, working, () => null)
-    let list: FrictionRow[] | typeof TRIAL_ENDED | null
+    let found: Awaited<ReturnType<typeof readRows>>
     try {
-      list = await readRows($)
+      found = await readRows($)
     } catch (error) {
       const failure = callFailure(error)
       $.ui.log(`quotient list-fixes: list_my_frictions ${failure}: ${errorText(error)}`, { to: 'debug' })
@@ -467,10 +489,11 @@ export const registerListFixes: Register = on => {
       // The hook's catch hands the command to the skill.
       throw error
     }
-    if (list === null) return next(e)
+    if (found === null) return next(e)
     // Answered here, not by the skill: the trial-ended hook outside this one
     // can replace a printed answer with its pane, but not a skill it opened.
-    if (list === TRIAL_ENDED) return { text: TRIAL_ENDED_TEXT }
+    if (found === TRIAL_ENDED) return { text: TRIAL_ENDED_TEXT }
+    const { list, trialEndsAt: endsAt } = found
     if (list.length === 0) return { text: NO_FIXES }
     // The pane lists only work left to do: a friction leaves it once no
     // teammate fix is left to apply.
@@ -478,6 +501,8 @@ export const registerListFixes: Register = on => {
     if (fixable.length === 0) return { text: ALL_APPLIED }
 
     await update($, rows, () => fixable)
+    const label = endsAt === null ? null : trialLabel(endsAt, await $.clock.now())
+    await update($, trial, () => label)
     await update($, view, () => null)
     if (!(await openPane($, { rows: listRows(fixable.length), focus: true }))) {
       await $.ui.close({ id: PANE })
@@ -545,6 +570,7 @@ export const registerListFixes: Register = on => {
     const list = await read($, rows)
     const shown = await read($, view)
     const inProgress = await read($, working)
+    const trialText = await read($, trial)
     const row = shown?.isDetails ? list.find(one => one.id === shown.id) : undefined
 
     // Only a refresh after the last fix is applied empties an open pane: the
@@ -552,7 +578,7 @@ export const registerListFixes: Register = on => {
     if (list.length === 0) {
       return (
         <Box flexDirection="column" minHeight={bodyRows}>
-          {headerTree(els, columns)}
+          {headerTree(els, columns, trialText)}
           <Box marginTop={1} flexGrow={1}>
             <Text dimColor>{EMPTY}</Text>
           </Box>
@@ -565,7 +591,7 @@ export const registerListFixes: Register = on => {
       const focused = list.some(one => one.id === shown?.id) ? shown?.id : list[0]?.id
       return (
         <Box flexDirection="column" minHeight={bodyRows}>
-          {headerTree(els, columns)}
+          {headerTree(els, columns, trialText)}
           <Box marginTop={1}>
             <Text dimColor>{`FIXES READY · ${list.length}`}</Text>
           </Box>
@@ -597,7 +623,7 @@ export const registerListFixes: Register = on => {
     const pickable = row.solutions.filter(solution => !solution.isImplemented)
     return (
       <Box flexDirection="column" minHeight={bodyRows}>
-        {headerTree(els, columns)}
+        {headerTree(els, columns, trialText)}
         <Box flexDirection="column" marginTop={1}>
           <Text bold color="error">
             FRICTION

@@ -217,6 +217,8 @@ declare module 'claude-code' {
       statusParts: StatusParts
       trialEnded: TrialEndedRecord
       trialEndedCopied: boolean | null
+      /** How long the company's trial has left, as the list-fixes pane's header shows it; null with no trial. */
+      trialLabel: string | null
       setupDrawn: Shaped<SetupDrawn>
       setupRun: Shaped<SetupRun>
       setupHiddenMessages: Shaped<string[]>

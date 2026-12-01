@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { callFailure, errorText, readTrialEnded } from '../hooks/state'
+import { callFailure, errorText, readPage, readTrialEnded, trialLabel } from '../hooks/state'
 
 /**
  * An error shaped as Claude Code 2.1.296 and 2.1.317 reject `$.mcp.call`
@@ -179,3 +179,59 @@ test('a host that only starts like this machine is not taken', () => {
 test("a trial end that ends in neither way is not an admin's", () => {
   expect(readTrialEnded(textReply(ENDED))).toEqual({ isAdmin: false, billingUrl: null })
 })
+
+// A trial ending at 9 a.m. on December 5, in this machine's calendar.
+const TRIAL_END = new Date(2026, 11, 5, 9, 0).toISOString()
+
+const DAYS_LEFT = [
+  { when: 'four days before the end day', now: new Date(2026, 11, 1, 23, 30), label: '4 days left in trial' },
+  { when: 'the day before the end day, late at night', now: new Date(2026, 11, 4, 23, 59), label: '1 day left in trial' },
+  { when: 'the end day, before the trial ends', now: new Date(2026, 11, 5, 0, 1), label: 'Trial ends today' },
+]
+
+for (const { when, now, label } of DAYS_LEFT) {
+  test(`on ${when}, the label counts calendar days left in the trial`, () => {
+    expect(trialLabel(TRIAL_END, now.getTime())).toBe(label)
+  })
+}
+
+test('once the trial has ended, there is no label', () => {
+  expect(trialLabel(TRIAL_END, new Date(2026, 11, 5, 9, 0).getTime())).toBeNull()
+  expect(trialLabel(TRIAL_END, new Date(2026, 11, 6, 8, 0).getTime())).toBeNull()
+})
+
+/**
+ * Builds a successful rows reply with no frictions.
+ *
+ * @param extra - The page's other fields
+ * @returns The reply
+ */
+function rowsReply(extra: Record<string, unknown>) {
+  return textReply(JSON.stringify({ frictions: [], nextCursor: null, ...extra }), false)
+}
+
+test("a rows page gives the trial's end when Quotient sends it", () => {
+  expect(readPage(rowsReply({ trialEndsAt: TRIAL_END }))).toEqual({ frictions: [], nextCursor: null, trialEndsAt: TRIAL_END })
+})
+
+const NO_TRIAL = [
+  { why: 'null, for a company not on a trial', extra: { trialEndsAt: null } },
+  { why: 'left out, by a Quotient older than the field', extra: {} },
+]
+
+for (const { why, extra } of NO_TRIAL) {
+  test(`a rows page with the trial end ${why} reads as no trial`, () => {
+    expect(readPage(rowsReply(extra))).toEqual({ frictions: [], nextCursor: null, trialEndsAt: null })
+  })
+}
+
+const BAD_TRIAL_ENDS = [
+  { what: 'a number', trialEndsAt: 1796160000000 },
+  { what: 'text that is not a date', trialEndsAt: 'next week' },
+]
+
+for (const { what, trialEndsAt } of BAD_TRIAL_ENDS) {
+  test(`a rows page whose trial end is ${what} is not a page`, () => {
+    expect(readPage(rowsReply({ trialEndsAt }))).toBeNull()
+  })
+}
