@@ -576,12 +576,15 @@ test('a fix the model restores shows in the open pane again, and the pick is kep
   const pane = await pickFix($)
 
   await call($)
-  const paneText = (await pane.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+  // Opening the details ends by moving the focus ring, which the test kit
+  // doesn't hand to a test's hooks.
+  await expect(pane.press({ key: 'fr-1' })).rejects.toThrow(/no implementation for ui\.focus/)
+  const keys = (await pane.findAll({ type: 'Button' })).map(button => button.key)
   const other = await callTool($, OUTCOME_TOOL, 'toolu_other', { solutionId: 's-2', outcome: 'skipped' })
   await pane.unmount()
 
   expect(seen.asked).toEqual(['list_my_frictions', 'list_my_frictions'])
-  expect(paneText).toContain('3 fixes')
+  expect(keys).toContain('fix:s-3')
   expect(other.deny).toMatch(/^solutionId: isn't the fix the operator picked in the pane/)
 })
 
