@@ -30,6 +30,8 @@ const OUTCOMES = ['applied', 'skipped', 'dismissed'] as const
 // The model records a fix with these itself where the fix tools draw nothing,
 // as in a cloud session.
 const MARK_TOOLS = /^mcp__(plugin_quotient_agex|claude_ai_Quotient)__mark_solution_implemented$/
+// The same goes for dismissing a fix, and /quotient:dismissed restores one with it.
+const DISMISS_TOOLS = /^mcp__(plugin_quotient_agex|claude_ai_Quotient)__dismiss_solutions$/
 // A solution id holds only these characters, as Quotient's ids do.
 const PLAIN_ID = /^[A-Za-z0-9_-]+$/
 const MAX_LINES = 20
@@ -802,6 +804,19 @@ export const registerFix: Register = on => {
     await update($, working, current => (current?.solutionId === solutionId ? null : current))
     if (await isListOpen($)) await refreshRows($)
     return marked
+  })
+
+  // Reads the rows again rather than dropping the fixes, since Quotient may
+  // refuse some ids and a restore brings a fix back.
+  on('tool.call', { tool: DISMISS_TOOLS }, async ($, e, next) => {
+    const sent = await next(e)
+    if (sent.deny !== undefined || sent.isError === true) return sent
+    const { ids, action } = e as unknown as { ids?: unknown; action?: unknown }
+    if (action === 'dismiss' && Array.isArray(ids)) {
+      await update($, working, current => (current !== null && ids.includes(current.solutionId) ? null : current))
+    }
+    if (await isListOpen($)) await refreshRows($)
+    return sent
   })
 
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {

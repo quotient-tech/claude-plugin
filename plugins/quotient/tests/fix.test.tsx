@@ -463,6 +463,99 @@ for (const reply of ['error', 'denied'] as const) {
   })
 }
 
+/**
+ * Answers the model's own `dismiss_solutions` call, as the fix-friction skill
+ * makes it where quotient's fix tools draw nothing, and /quotient:dismissed
+ * makes it to restore a fix. Register it before the test first calls `$`.
+ *
+ * @param on - The test's hooks, which stand for the engine
+ * @param tool - The tool's full name
+ * @param reply - How Quotient answers the call
+ * @param action - Whether the call dismisses or restores the fix
+ * @returns A way to make the call as the model would, and how many calls reached Quotient
+ */
+function dismissAsModel(on: On, tool: string, reply: 'recorded' | 'error' | 'denied', action: 'dismiss' | 'restore' = 'dismiss') {
+  let sent = 0
+  mock.env(on, {})
+  on('tool.check', () => ({ decision: 'allow' }))
+  on('tool.call', { tool: tool as 'AskUserQuestion' }, () => {
+    sent += 1
+    if (reply === 'denied') return { deny: 'denied by a test' }
+    if (reply === 'error') return { result: 'failed', text: "Quotient couldn't complete this request", isError: true as const }
+    return { result: 'ran', text: DISMISSED_REPLY } as never
+  })
+  return { call: ($: Api) => callTool($, tool, 'toolu_dismiss', { ids: ['s-1'], action }), sends: () => sent }
+}
+
+for (const prefix of MARK_PREFIXES) {
+  test(`a fix the model dismisses through ${prefix}dismiss_solutions drops its row from the open pane`, async ($, on) => {
+    engine(on, { isAllDoneAfter: true, openPanes: ['frictions'] })
+    const { call, sends } = dismissAsModel(on, `${prefix}dismiss_solutions`, 'recorded')
+    const pane = await pickFix($)
+
+    const result = await call($)
+    const paneText = (await pane.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+    await pane.unmount()
+
+    expect(result.text).toBe(DISMISSED_REPLY)
+    expect(sends()).toBe(1)
+    expect(paneText).toContain('All teammate fixes applied.')
+  })
+}
+
+test('a fix the model dismisses keeps its friction in the open pane while another fix is left', async ($, on) => {
+  const seen = engine(on, { openPanes: ['frictions'] })
+  const { call } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', 'recorded')
+  const pane = await pickFix($)
+
+  await call($)
+  const buttons = await pane.findAll({ type: 'Button' })
+  await pane.unmount()
+
+  expect(seen.asked).toEqual(['list_my_frictions', 'list_my_frictions'])
+  expect(buttons.map(button => button.key)).toContain('fr-1')
+})
+
+test('with the list pane closed, a fix the model dismisses reads no rows, since a rows read marks fixes seen, but still ends the pick', async ($, on) => {
+  const seen = engine(on)
+  const { call } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', 'recorded')
+  const pane = await pickFix($)
+
+  await call($)
+  const other = await callTool($, OUTCOME_TOOL, 'toolu_other', { solutionId: 's-2', outcome: 'skipped' })
+  await pane.unmount()
+
+  expect(seen.asked).toEqual(['list_my_frictions'])
+  expect(other.deny).toBeUndefined()
+})
+
+test(`a fix the model restores reads the open pane's rows again`, async ($, on) => {
+  const seen = engine(on, { openPanes: ['frictions'] })
+  const { call } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', 'recorded', 'restore')
+  const pane = await pickFix($)
+
+  await call($)
+  await pane.unmount()
+
+  expect(seen.asked).toEqual(['list_my_frictions', 'list_my_frictions'])
+})
+
+for (const reply of ['error', 'denied'] as const) {
+  test(`a dismiss_solutions call that is ${reply === 'error' ? 'an error' : 'denied'} leaves the pane's rows unread`, async ($, on) => {
+    const seen = engine(on, { isAllDoneAfter: true, openPanes: ['frictions'] })
+    const { call, sends } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', reply)
+    const pane = await pickFix($)
+
+    await call($)
+    const buttons = await pane.findAll({ type: 'Button' })
+    await pane.unmount()
+
+    expect(sends()).toBe(1)
+    expect(seen.asked).toEqual(['list_my_frictions'])
+    expect(buttons.map(button => button.key)).toContain('fr-1')
+  })
+}
+
 test('while a fix picked in the pane is in progress, another fix is refused and nothing is recorded', async ($, on) => {
   const seen = engine(on)
   const pane = await pickFix($)
