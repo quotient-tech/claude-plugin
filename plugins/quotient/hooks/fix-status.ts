@@ -30,11 +30,15 @@ const statusParts = atom(
 // one extra read.
 let isRefreshing = false
 
-/** One fix, keeping only the fields the count reads; its text is never kept. */
-type FixState = { isOwn: boolean; implementedAt: string | null; viewedAt: string | null }
+/**
+ * One fix, keeping only the fields the count reads; its text is never kept.
+ * A fix the operator dismissed has `isDismissed` set; a server that predates
+ * dismissing sends no `dismissedAt`, which reads as not dismissed.
+ */
+type FixState = { isOwn: boolean; implementedAt: string | null; viewedAt: string | null; isDismissed: boolean }
 
-/** One friction, reduced to its fixes' states. */
-export type FixFriction = { solutions: FixState[] }
+/** One friction, reduced to whether the operator dismissed it and its fixes' states. */
+export type FixFriction = { isDismissed: boolean; solutions: FixState[] }
 
 /**
  * The status line part for a count of frictions with new teammate fixes.
@@ -50,7 +54,8 @@ export function fixStatusText(count: number | null): string | null {
 
 /**
  * Counts the frictions with a teammate's fix the operator has neither seen
- * nor implemented, leaving out any friction they've already fixed some way.
+ * nor implemented, leaving out any friction they've already fixed some way,
+ * and the frictions and fixes they dismissed.
  *
  * @param frictions - The operator's frictions
  * @returns How many frictions have a new fix, each counted once
@@ -58,8 +63,9 @@ export function fixStatusText(count: number | null): string | null {
 export function countNewFixFrictions(frictions: FixFriction[]): number {
   return frictions.filter(
     friction =>
+      !friction.isDismissed &&
       friction.solutions.every(fix => fix.implementedAt === null) &&
-      friction.solutions.some(fix => !fix.isOwn && fix.viewedAt === null),
+      friction.solutions.some(fix => !fix.isOwn && !fix.isDismissed && fix.viewedAt === null),
   ).length
 }
 
@@ -71,10 +77,37 @@ export function countNewFixFrictions(frictions: FixFriction[]): number {
  */
 function readFix(value: unknown): FixState | null {
   if (typeof value !== 'object' || value === null) return null
-  const { isOwn, implementedAt, viewedAt } = value as Record<string, unknown>
-  const isTime = (time: unknown) => time === null || typeof time === 'string'
-  if (typeof isOwn !== 'boolean' || !isTime(implementedAt) || !isTime(viewedAt)) return null
-  return { isOwn, implementedAt: implementedAt as string | null, viewedAt: viewedAt as string | null }
+  const { isOwn, implementedAt, viewedAt, dismissedAt } = value as Record<string, unknown>
+  if (typeof isOwn !== 'boolean' || !isTime(implementedAt) || !isTime(viewedAt) || !isOptionalTime(dismissedAt)) {
+    return null
+  }
+  return {
+    isOwn,
+    implementedAt: implementedAt as string | null,
+    viewedAt: viewedAt as string | null,
+    isDismissed: typeof dismissedAt === 'string',
+  }
+}
+
+/**
+ * Tells whether a value is a time as Quotient sends one, or null.
+ *
+ * @param time - The value
+ * @returns Whether it is a string or null
+ */
+function isTime(time: unknown): boolean {
+  return time === null || typeof time === 'string'
+}
+
+/**
+ * Tells whether a value is a time, null, or left out, as a field a server
+ * that predates it doesn't send.
+ *
+ * @param time - The value
+ * @returns Whether it is a string, null or undefined
+ */
+function isOptionalTime(time: unknown): boolean {
+  return time === undefined || isTime(time)
 }
 
 /**
@@ -98,11 +131,12 @@ export function readFixPage(result: McpToolResult): { frictions: FixFriction[]; 
   if (!Array.isArray(frictions) || (nextCursor !== null && typeof nextCursor !== 'string')) return null
   const page: FixFriction[] = []
   for (const friction of frictions) {
-    const solutions = typeof friction === 'object' && friction !== null ? (friction as Record<string, unknown>).solutions : undefined
-    if (!Array.isArray(solutions)) return null
+    const fields = typeof friction === 'object' && friction !== null ? (friction as Record<string, unknown>) : {}
+    const { solutions, dismissedAt } = fields
+    if (!Array.isArray(solutions) || !isOptionalTime(dismissedAt)) return null
     const fixes = solutions.map(readFix)
     if (fixes.some(fix => fix === null)) return null
-    page.push({ solutions: fixes as FixState[] })
+    page.push({ isDismissed: typeof dismissedAt === 'string', solutions: fixes as FixState[] })
   }
   return { frictions: page, nextCursor }
 }

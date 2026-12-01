@@ -51,6 +51,8 @@ export type FixDrawn = Record<
   | { kind: 'implemented' }
   | { kind: 'skipped' }
   | { kind: 'notRecorded'; error: string; hasSupport: boolean }
+  | { kind: 'dismissed' }
+  | { kind: 'notDismissed'; error: string; hasSupport: boolean }
   | {
       kind: 'thanks'
       isRetry: boolean

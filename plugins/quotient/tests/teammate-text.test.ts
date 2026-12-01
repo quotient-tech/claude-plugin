@@ -80,12 +80,21 @@ test("a teammate's fix keeps only whether and when it was put in place; the oper
   const cut = JSON.parse(withoutTeammateText(JSON.stringify(PAGE)) ?? 'null')
 
   expect(cut.frictions[0].solutions).toEqual([
-    { isOwn: false, implementedAt: null },
-    { isOwn: false, implementedAt: '2026-11-01T00:00:00Z' },
+    { isOwn: false, implementedAt: null, dismissedAt: null },
+    { isOwn: false, implementedAt: '2026-11-01T00:00:00Z', dismissedAt: null },
     { id: 's3', isOwn: true, description: 'My own fix', implementedAt: null },
   ])
   expect(cut.frictions[0].title).toBe('Lint fails in CI')
   expect(cut.nextCursor).toBe(null)
+})
+
+test("a dismissed teammate's fix keeps its id and when it was dismissed, and none of its text", () => {
+  const dismissed = { id: 's4', isOwn: false, description: PLANTED, prompt: PLANTED, implementedAt: null, dismissedAt: '2026-11-02T00:00:00Z' }
+  const page = { frictions: [{ id: 'f1', title: 'Lint fails in CI', solutions: [dismissed] }], nextCursor: null }
+
+  const cut = JSON.parse(withoutTeammateText(JSON.stringify(page)) ?? 'null')
+
+  expect(cut.frictions[0].solutions).toEqual([{ id: 's4', isOwn: false, implementedAt: null, dismissedAt: '2026-11-02T00:00:00Z' }])
 })
 
 test('a reply that is not a page of frictions reads as nothing', () => {
@@ -128,6 +137,18 @@ test("fix-friction and list-fixes show teammates' fixes, across turns, until rev
 
   session.id = 's3'
   await $.command.run({ ...REVIEW, command: 'quotient:setup' })
+  expect((await list($)).includes(PLANTED)).toBe(false)
+})
+
+test("dismissed hides teammates' fix text even after fix-friction showed it, and still starts", async ($, on) => {
+  const session = { id: 's1' }
+  engine(on, { session })
+
+  await $.command.run({ ...REVIEW, command: 'quotient:fix-friction' })
+  expect((await list($)).includes(PLANTED)).toBe(true)
+  const started = await $.command.run({ ...REVIEW, command: 'quotient:dismissed' })
+
+  expect(started.text).not.toBe(SHOWN_ALREADY)
   expect((await list($)).includes(PLANTED)).toBe(false)
 })
 
