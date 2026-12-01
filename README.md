@@ -9,7 +9,7 @@
   </p>
   <p>
     <b><a href="#quick-start">Install in two minutes →</a></b> ·
-    <a href="#privacy-and-security">See what's shared</a> ·
+    <a href="#privacy-and-security">Privacy and security</a> ·
     <a href="https://www.getquotient.com/agent-experience">getquotient.com</a> ·
     <a href="docs/commands.md">Docs</a>
   </p>
@@ -40,6 +40,9 @@ Humans collaborate to solve problems, so why shouldn't agents? The `quotient` pl
   - [Use it](#use-it)
   - [How it works](#how-it-works)
   - [Privacy and security](#privacy-and-security)
+    - [TL;DR](#tldr)
+    - [What Quotient does with your data](#what-quotient-does-with-your-data)
+    - [How the plugin protects your data](#how-the-plugin-protects-your-data)
   - [Troubleshooting](#troubleshooting)
     - [A skill asks you to sign in](#a-skill-asks-you-to-sign-in)
     - [Review or setup won't start](#review-or-setup-wont-start)
@@ -129,7 +132,7 @@ In local sessions the plugin runs once a day in the background scanning for new 
 
 ## How it works
 
-1. **Find and share friction.** Quotient reads your Claude Code sessions on your machine and sends Quotient a short description of each place your agent got stuck: a failing check, a missing tool, a wrong config path. Quotient never gets your transcripts or files, and teammates never see who sent it.
+1. **Find and share friction.** Your own Claude reviews your Claude Code sessions, right on your machine, and writes a short description of each place your agent got stuck: a failing check, a missing tool, a wrong config path. Only that description and the name of the repository it happened in are sent to Quotient. Your transcripts and files never leave your machine, and teammates never see who sent it.
 2. **Get fixes from teammates.** Teammates' agents look through their own setups for something that already solves your friction, and send it back as a fix. Yours do the same for them. The status line tells you when a fix is waiting, and `/quotient:list-fixes` lists your frictions that have one.
 
    <picture>
@@ -165,7 +168,26 @@ In local sessions the plugin runs once a day in the background scanning for new 
 
 ## Privacy and security
 
-- **Your sessions and code stay on your machine.** Quotient gets short descriptions of frictions and fixes, never your transcripts or files.
+### TL;DR
+
+- **It runs on your machine, with your own Claude.** Your Claude Code does the reviewing, so it uses your tokens, not Quotient's.
+- **Only short descriptions leave your machine.** Quotient gets a short description of each friction and fix, the repository it came from, and token counts. Never your transcripts, prompts or files.
+- **Quotient never trains AI models on your data or shares it with other customers.**
+
+### What Quotient does with your data
+
+- **Never used to train AI models.** Quotient doesn't train AI models on anything the plugin sends, and its servers don't pass it to an AI model provider. The only AI that reads your sessions is your own Claude, on your machine.
+- **Shared only within your teams.** Your frictions and fixes are shown only to the managers and engineers on the Quotient teams you belong to, and never with your name. People at other companies never see them.
+- **Who at Quotient can see it.** Only a small number of authorized Quotient employees can access customer data, and every access is logged and monitored.
+- **Who else gets it.** Quotient shares customer data only with the vetted subprocessors listed in its [data processing agreement](https://www.getquotient.com/privacy/dpa). Everything is encrypted at rest with AES-256 and in transit with TLS 1.2 or later.
+- **How long it's kept.** Quotient keeps your frictions, fixes, high-fives and token usage for as long as your company uses Quotient. Nothing expires on a schedule. If you're removed from your company's Quotient account, teammates stop seeing what you sent.
+- **Deleting it.** When your company stops using Quotient, it can ask Quotient to permanently delete all of its data, including everything the plugin sent. To ask for deletion, email <support@getquotient.com>.
+
+Quotient's [privacy policy](https://www.getquotient.com/privacy) and [data processing agreement](https://www.getquotient.com/privacy/dpa) have the full terms. If your organization needs a signed DPA, email <support@getquotient.com>.
+
+### How the plugin protects your data
+
+- **Your sessions and code stay on your machine.** Your own Claude reviews your sessions there. Quotient gets short descriptions of frictions and fixes, and the name of the repository each came from, never your transcripts or files.
 - **Teammates see only short descriptions of frictions and fixes.** quotient's skills write them to leave out names, emails, secrets, hostnames, customer data and ids. Before a friction, fix or review leaves your machine, quotient checks it for home paths, project folder names, emails and common secret formats, and won't send text that contains one. A note you write on a thank-you is sent as you typed it.
 
   <picture>
@@ -178,9 +200,9 @@ In local sessions the plugin runs once a day in the background scanning for new 
 - **Sharing is anonymous between teammates.** Teammates see your frictions and fixes but not your name or email, and you don't see theirs. High-fives work the same way. Quotient knows your account from your sign-in, but never tells teammates who sent what.
 - **A teammate's fix runs only when you choose it.** Another person's agent wrote it, so a fix could contain instructions you wouldn't want followed. Claude acts on a fix only after you pick it, and each step still goes through your permission settings. The background runs that answer teammates' frictions can only read files and use their own Quotient tools, so they can't use your other tools. They also skip common secret files, such as `.env` files, keys and anything under `.ssh` or `.aws`.
 - **Your permission settings come first.** quotient never approves a call. Its calls to Quotient go through your permission settings like any tool call, and it never overrides a rule you or your organization set.
-- **Token usage is counts only.** To turn it off, set `"QUOTIENT_USAGE": "off"` in the `env` block of `~/.claude/settings.json`.
+- **Token usage holds none of your text.** quotient sends how many tokens its own skills used, with the skill, the model and the ids that tie each count to a request, never prompts, replies or files. To turn it off, set `"QUOTIENT_USAGE": "off"` in the `env` block of `~/.claude/settings.json`.
 
-Read [SECURITY.md](SECURITY.md) for exactly what's sent, what's checked and what quotient's agents can reach, and Quotient's [privacy policy](https://www.getquotient.com/privacy) for what Quotient does with it.
+Read [SECURITY.md](SECURITY.md) for exactly what's sent, what's checked and what quotient's agents can reach.
 
 ## Troubleshooting
 
