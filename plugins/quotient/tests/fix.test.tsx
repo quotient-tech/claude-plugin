@@ -20,6 +20,7 @@ const THANKS_OVER = 'The operator has answered. End your turn now: write nothing
 const SENT_REPLY = '{"id":"n-1","solutionId":"s-1","createdAt":"2026-11-05T21:00:00.000Z","status":"recorded"}'
 const LIST = 'quotient:list-fixes'
 const DISMISSED_REPLY = '{"solutions":[{"solutionId":"s-1","status":"recorded"}]}'
+const PARTLY_REFUSED_REPLY = '{"solutions":[{"solutionId":"s-1","status":"refused"},{"solutionId":"s-2","status":"recorded"}]}'
 const DISMISSED_SHOWN = 'The operator sees that the fix was dismissed. End your turn without writing anything else.'
 const CARD_SHOWN =
   'The card is shown to the operator. Now ask "Apply this fix?" with the AskUserQuestion tool, as the fix-friction skill says, and write nothing before it.'
@@ -474,7 +475,12 @@ for (const reply of ['error', 'denied'] as const) {
  * @param action - Whether the call dismisses or restores the fix
  * @returns A way to make the call as the model would, and how many calls reached Quotient
  */
-function dismissAsModel(on: On, tool: string, reply: 'recorded' | 'error' | 'denied', action: 'dismiss' | 'restore' = 'dismiss') {
+function dismissAsModel(
+  on: On,
+  tool: string,
+  reply: 'recorded' | 'partlyRefused' | 'error' | 'denied',
+  action: 'dismiss' | 'restore' = 'dismiss',
+) {
   let sent = 0
   mock.env(on, {})
   on('tool.check', () => ({ decision: 'allow' }))
@@ -482,9 +488,10 @@ function dismissAsModel(on: On, tool: string, reply: 'recorded' | 'error' | 'den
     sent += 1
     if (reply === 'denied') return { deny: 'denied by a test' }
     if (reply === 'error') return { result: 'failed', text: "Quotient couldn't complete this request", isError: true as const }
-    return { result: 'ran', text: DISMISSED_REPLY } as never
+    return { result: 'ran', text: reply === 'partlyRefused' ? PARTLY_REFUSED_REPLY : DISMISSED_REPLY } as never
   })
-  return { call: ($: Api) => callTool($, tool, 'toolu_dismiss', { ids: ['s-1'], action }), sends: () => sent }
+  const ids = reply === 'partlyRefused' ? ['s-1', 's-2'] : ['s-1']
+  return { call: ($: Api) => callTool($, tool, 'toolu_dismiss', { ids, action }), sends: () => sent }
 }
 
 for (const prefix of MARK_PREFIXES) {
@@ -527,6 +534,18 @@ test('with the list pane closed, a fix the model dismisses reads no rows, since 
 
   expect(seen.asked).toEqual(['list_my_frictions'])
   expect(other.deny).toBeUndefined()
+})
+
+test('a dismiss_solutions call that Quotient refuses for the picked fix but records for another keeps the pick', async ($, on) => {
+  engine(on, { openPanes: ['frictions'] })
+  const { call } = dismissAsModel(on, 'mcp__plugin_quotient_agex__dismiss_solutions', 'partlyRefused')
+  const pane = await pickFix($)
+
+  await call($)
+  const other = await callTool($, OUTCOME_TOOL, 'toolu_other', { solutionId: 's-2', outcome: 'skipped' })
+  await pane.unmount()
+
+  expect(other.deny).toMatch(/^solutionId: isn't the fix the operator picked in the pane/)
 })
 
 test(`a fix the model restores reads the open pane's rows again`, async ($, on) => {

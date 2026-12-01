@@ -811,9 +811,9 @@ export const registerFix: Register = on => {
   on('tool.call', { tool: DISMISS_TOOLS }, async ($, e, next) => {
     const sent = await next(e)
     if (sent.deny !== undefined || sent.isError === true) return sent
-    const { ids, action } = e as unknown as { ids?: unknown; action?: unknown }
-    if (action === 'dismiss' && Array.isArray(ids)) {
-      await update($, working, current => (current !== null && ids.includes(current.solutionId) ? null : current))
+    const { action } = e as unknown as { action?: unknown }
+    if (action === 'dismiss') {
+      await update($, working, current => (current !== null && isDismissed(sent.text, current.solutionId) ? null : current))
     }
     if (await isListOpen($)) await refreshRows($)
     return sent
