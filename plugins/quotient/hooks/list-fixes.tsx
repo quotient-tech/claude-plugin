@@ -1,14 +1,15 @@
 // /quotient:list-fixes as a pane beside the transcript: the operator's
 // frictions that have a teammate's fix, in a list they can read, open for
-// details, and pick a fix from to start /quotient:fix-friction in the main
-// thread. Anything that stops the pane from opening hands the command to the
-// list-fixes skill, which lists the same rows as text.
+// details, pick a fix from to start /quotient:fix-friction in the main
+// thread, or dismiss when they don't agree it's a friction. Anything that
+// stops the pane from opening hands the command to the list-fixes skill,
+// which lists the same rows as text.
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
 import type { FixInProgress, FrictionRow, FrictionView, SolutionRow, TeammateTextMode } from '../types'
 import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor } from './state'
-import { DENIED_HELP, plural } from './text'
+import { DENIED_HELP, plural, SUPPORT } from './text'
 import { impactLabel } from './impact'
 
 // The elements the drawings use, which the terminal and the desktop app share.
@@ -32,8 +33,9 @@ const MAX_DETAIL_ROWS = 40
 const LIST_TOP_LINES = 3
 // The details' lines besides the title, the meta line, the description and
 // the fixes: the band and a blank line, the label, the found date and a blank
-// line, a blank line and the fixes' label, and the footer's three lines.
-const DETAIL_FIXED_LINES = 10
+// line, a blank line and the fixes' label, a blank line and the dismiss
+// button, and the footer's three lines.
+const DETAIL_FIXED_LINES = 12
 
 const OPENED = 'Opened your frictions in a side pane'
 const NO_FIXES = "No fixes from teammates yet. They'll show up in the status line when they arrive."
@@ -49,7 +51,11 @@ const EMPTY = 'All teammate fixes applied. New ones will show up in the status l
 const LIST_HINTS = '↑↓ move · Enter open · Esc close'
 const EMPTY_HINTS = 'Esc close'
 const WORKING_HINTS = 'working on 1 in the main thread'
-const DETAIL_HINTS = '↑↓ choose · Enter use this fix · Esc back'
+const DETAIL_HINTS = '↑↓ choose · Enter select · Esc back'
+const DISMISS_LABEL = 'Dismiss this friction'
+const DISMISS_QUESTION = "Dismiss this friction? Teammates' agents will stop looking for fixes, and it leaves your lists."
+const DISMISS = 'Dismiss'
+const KEEP = 'Keep it'
 
 // Change a tag when its value's fields change: it declines what an earlier
 // version stored, which outlives a reload. fix.tsx declares rows and working
@@ -215,6 +221,83 @@ async function useFix($: EngineInterface, row: FrictionRow, solution: SolutionRo
   await openPane($, { rows: listRows((await read($, rows)).length), focus: false })
   $.ui.log(`Using a teammate's fix for "${row.title}"`)
   await $.command.run({ command: FIX_COMMAND, args: `${row.id} ${solution.id}` })
+}
+
+/**
+ * Asks the operator to confirm, then dismisses a friction in Quotient so
+ * teammates stop looking for fixes and it leaves the pane. The pane goes
+ * back to the list, or closes when nothing is left; the transcript says what
+ * happened, and how to restore it.
+ *
+ * @param $ - The engine
+ * @param row - The friction
+ */
+async function dismissFriction($: EngineInterface, row: FrictionRow): Promise<void> {
+  let choice: string
+  try {
+    choice = await $.ui.ask(DISMISS_QUESTION, { header: 'Dismiss', options: [DISMISS, KEEP] })
+  } catch {
+    return
+  }
+  if (choice !== DISMISS) return
+  const failed = await callDismiss($, row.id)
+  if (failed !== null) {
+    $.ui.log(`Couldn't dismiss "${row.title}": ${failed}`)
+    return
+  }
+  const left = await update($, rows, list => list.filter(one => one.id !== row.id))
+  $.ui.log(`Dismissed "${row.title}". Teammates' agents will stop looking for fixes. Run /quotient:dismissed to restore it.`)
+  const next = left[0]
+  if (next === undefined) {
+    await $.ui.close({ id: PANE })
+    return
+  }
+  await backToList($, next.id)
+}
+
+/**
+ * Calls `dismiss_frictions` for one friction and reads its outcome.
+ *
+ * @param $ - The engine
+ * @param frictionId - The friction's id
+ * @returns null when Quotient dismissed it, or why it didn't, in words the
+ *   operator can read and without the id
+ */
+async function callDismiss($: EngineInterface, frictionId: string): Promise<string | null> {
+  try {
+    const server = await findServer($)
+    if (server === null) return "you aren't signed in to Quotient"
+    const result = await $.mcp.call(server, 'dismiss_frictions', { ids: [frictionId], action: 'dismiss' })
+    if (readTrialEnded(result) !== null) return "your company's Quotient trial has ended"
+    const text = result.content.find(block => block.type === 'text')
+    return !result.isError && isFrictionDismissed(text?.type === 'text' ? text.text : undefined, frictionId)
+      ? null
+      : `Quotient didn't dismiss it. ${SUPPORT}`
+  } catch (error) {
+    const failure = callFailure(error)
+    $.ui.log(`quotient list-fixes: dismiss_frictions ${failure}: ${errorText(error)}`, { to: 'debug' })
+    return failure === 'denied' ? `Claude Code denied the call to Quotient. Why: ${DENIED_HELP}` : "Quotient couldn't be reached"
+  }
+}
+
+/**
+ * Tells whether `dismiss_frictions`'s reply says Quotient dismissed the friction.
+ *
+ * @param text - The reply's text
+ * @param frictionId - The friction's id
+ * @returns Whether its status is `recorded` or `alreadyRecorded`
+ */
+export function isFrictionDismissed(text: string | undefined, frictionId: string): boolean {
+  try {
+    const { frictions } = JSON.parse(text ?? '') as { frictions?: unknown }
+    if (!Array.isArray(frictions)) return false
+    const outcome = frictions.find(one => (one as { frictionId?: unknown } | null)?.frictionId === frictionId) as
+      | { status?: unknown }
+      | undefined
+    return outcome?.status === 'recorded' || outcome?.status === 'alreadyRecorded'
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -453,7 +536,7 @@ export const registerListFixes: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const els = $.ui.resolve(e)
-    const { Box, Text } = els
+    const { Box, Text, Button } = els
     drawnOffset = e.props.scroll.offset
     drawnColumns = e.props.bodyColumns
     const columns = e.props.bodyColumns
@@ -545,6 +628,11 @@ export const registerListFixes: Register = on => {
               onPress: () => useFix($, row, solution),
             }),
           )}
+        </Box>
+        <Box marginTop={1}>
+          <Button key="dismiss" plain onPress={() => dismissFriction($, row)}>
+            <Text dimColor>{DISMISS_LABEL}</Text>
+          </Button>
         </Box>
         {footerTree(els, DETAIL_HINTS, columns)}
       </Box>

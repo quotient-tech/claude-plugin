@@ -27,7 +27,9 @@ type Connect =
  * @param fields - The fields that differ from a teammate's new, unapplied fix
  * @returns The fix
  */
-function fix(fields: Partial<{ isOwn: boolean; implementedAt: string | null; viewedAt: string | null }> = {}) {
+function fix(
+  fields: Partial<{ isOwn: boolean; implementedAt: string | null; viewedAt: string | null; dismissedAt: string | null }> = {},
+) {
   return {
     id: 'sol_1',
     description: DESCRIPTION,
@@ -46,8 +48,8 @@ function fix(fields: Partial<{ isOwn: boolean; implementedAt: string | null; vie
  * @param solutions - Its fixes
  * @returns The friction
  */
-function friction(solutions: ReturnType<typeof fix>[]) {
-  return { id: 'fr_1', description: 'Lint fails in CI', solutions, lastReviewedAt: null, lastCloudReviewedAt: null }
+function friction(solutions: ReturnType<typeof fix>[], fields: { dismissedAt?: string | null } = {}) {
+  return { id: 'fr_1', description: 'Lint fails in CI', solutions, lastReviewedAt: null, lastCloudReviewedAt: null, ...fields }
 }
 
 /**
@@ -114,6 +116,14 @@ test('a friction with any implemented fix does not count', () => {
   expect(page === null ? null : countNewFixFrictions(page.frictions)).toBe(1)
 })
 
+test('a dismissed friction, or one whose only new fix is dismissed, does not count', () => {
+  const dismissedFriction = friction([fix()], { dismissedAt: SEEN })
+  const dismissedFix = friction([fix({ dismissedAt: SEEN }), fix({ viewedAt: SEEN })], { dismissedAt: null })
+  const newBesideDismissed = friction([fix({ dismissedAt: SEEN }), fix()])
+  const page = readFixPage(reply([dismissedFriction, dismissedFix, newBesideDismissed]))
+  expect(page === null ? null : countNewFixFrictions(page.frictions)).toBe(1)
+})
+
 test('a page keeps its next cursor', () => {
   expect(readFixPage(reply([friction([fix()])], 'fr_1'))?.nextCursor).toBe('fr_1')
 })
@@ -137,6 +147,8 @@ test('a reply that failed or is not the expected shape reads as nothing', () => 
     reply([friction([missingViewedAt as ReturnType<typeof fix>])]),
     reply([friction([fix({ isOwn: 'no' as unknown as boolean })])]),
     reply([friction([fix({ implementedAt: 5 as unknown as string })])]),
+    reply([friction([fix({ dismissedAt: 5 as unknown as string })])]),
+    reply([friction([fix()], { dismissedAt: 5 as unknown as string })]),
     { content: [], isError: false },
   ]
   for (const result of cases) expect(readFixPage(result)).toBeNull()

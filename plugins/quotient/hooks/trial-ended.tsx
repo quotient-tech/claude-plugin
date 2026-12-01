@@ -18,7 +18,9 @@ type On = Parameters<Register>[0]
 type Els = Pick<Elements['terminal'] | Elements['desktop'], 'Box' | 'Text' | 'Button' | 'Link'>
 type Ended = Exclude<TrialEndedRecord, null>
 
-const COMMANDS = ['setup', 'list-fixes', 'fix-friction', 'find-solutions', 'review-frictions'].map(name => `quotient:${name}`)
+const COMMANDS = ['setup', 'list-fixes', 'fix-friction', 'dismissed', 'find-solutions', 'review-frictions'].map(
+  name => `quotient:${name}`,
+)
 // Quotient's tools under the plugin's own server and the connector a cloud
 // session reaches the same server through.
 const QUOTIENT_TOOLS = /^mcp__(plugin_quotient_agex|claude_ai_Quotient)__/

@@ -142,6 +142,7 @@ function engine(
     callFails?: boolean
     callDenied?: string
     newFixes?: number
+    dismissReply?: { text: string; isError: boolean } | 'throw'
   } = {},
 ) {
   const seen = {
@@ -155,6 +156,7 @@ function engine(
     status: [] as (string | undefined)[],
     fixReads: 0,
     thankYouChecks: 0,
+    dismissed: [] as Record<string, unknown>[],
   }
   on('mcp.connect', (_, e) => {
     seen.connected.push(e.server)
@@ -172,6 +174,12 @@ function engine(
     if (e.tool === 'list_thank_yous') {
       seen.thankYouChecks += 1
       return { value: { content: [{ type: 'text', text: '{"thankYous":[]}' }], isError: false } }
+    }
+    if (e.tool === 'dismiss_frictions') {
+      seen.dismissed.push(e.args)
+      const reply = opts.dismissReply ?? { text: dismissedReply(e.args.ids), isError: false }
+      if (reply === 'throw') throw new Error('call failed')
+      return { value: { content: [{ type: 'text', text: reply.text }], isError: reply.isError } }
     }
     seen.calls.push({ server: e.server, tool: e.tool, args: e.args })
     if (opts.callFails) throw new Error('call failed')
@@ -202,6 +210,35 @@ function engine(
     return { text: e.command === LIST ? SKILL_TEXT : '' }
   })
   return seen
+}
+
+/**
+ * Builds `dismiss_frictions`'s reply for frictions it dismissed.
+ *
+ * @param ids - The ids it was sent
+ * @returns The reply's text
+ */
+function dismissedReply(ids: unknown): string {
+  const frictions = (Array.isArray(ids) ? ids : []).map(frictionId => ({ frictionId, status: 'recorded' }))
+  return JSON.stringify({ frictions })
+}
+
+/**
+ * Answers the dismiss question with the given option.
+ *
+ * @param on - The test's hooks
+ * @param answer - The option chosen, or null to close the question
+ * @returns The questions asked
+ */
+function answerDismiss(on: On, answer: string | null) {
+  const asked: string[] = []
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const question = (e as unknown as { questions: { question: string }[] }).questions[0]?.question ?? ''
+    asked.push(question)
+    if (answer === null) return { deny: 'dismissed' }
+    return { result: { questions: [], answers: { [question]: answer } } } as never
+  })
+  return asked
 }
 
 /**
@@ -492,12 +529,15 @@ test('a friction with fixes to use opens details that lead with the friction, th
     'implemented · found 2026-10-20',
     'recommended · found 2026-10-21',
     'found 2026-10-22',
-    '↑↓ choose · Enter use this fix · Esc back',
+    'Dismiss this friction',
+    '↑↓ choose · Enter select · Esc back',
   ])
-  // Only the fixes still to implement can be picked; the first of them is recommended.
+  // Only the fixes still to implement can be picked; the first of them is
+  // recommended. The friction itself can be dismissed.
   expect(buttons.map(button => [button.key, button.text])).toEqual([
     ['fix:s-2b', '2. A prompt only'],
     ['fix:s-2c', '3. Use the Node 26 image'],
+    ['dismiss', 'Dismiss this friction'],
   ])
   expect((await ui.findAll({ type: 'Text', text: 'recommended · ' })).length).toBeGreaterThan(0)
   await ui.unmount()
@@ -632,3 +672,92 @@ test('using a fix keeps the pane open without focus, outlines the row and starts
   expect(outlined?.props.borderStyle).toBe('round')
   expect(plain?.props.borderStyle).toBeUndefined()
 })
+
+test('dismissing a friction from its details asks first, dismisses it in Quotient, drops its row, and says how to restore it', async ($, on) => {
+  const seen = engine(on)
+  const asked = answerDismiss(on, 'Dismiss')
+  await $.command.run(TYPED)
+
+  const { ui } = await drawPane($)
+  await press(ui, 'fr-2')
+  // Going back to the list ends by scrolling to the next row, which the test
+  // kit doesn't hand to a test's hooks either.
+  await expect(ui.press({ key: 'dismiss' })).rejects.toThrow(/no implementation for ui\.scroll/)
+  const shown = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+  await ui.unmount()
+
+  expect(asked).toEqual(["Dismiss this friction? Teammates' agents will stop looking for fixes, and it leaves your lists."])
+  expect(seen.dismissed).toEqual([{ ids: ['fr-2'], action: 'dismiss' }])
+  expect(seen.logged.at(-1)).toBe(
+    'Dismissed "Title of fr-2". Teammates\' agents will stop looking for fixes. Run /quotient:dismissed to restore it.',
+  )
+  expect(shown).toContain('FIXES READY · 1')
+  expect(shown).not.toContain('Title of fr-2')
+  expect(seen.commands).toEqual([])
+})
+
+test('dismissing the only friction left closes the pane', async ($, on) => {
+  const seen = engine(on, { replies: [page([ROWS[0]])] })
+  answerDismiss(on, 'Dismiss')
+  await $.command.run(TYPED)
+
+  const { ui } = await drawPane($)
+  await press(ui, 'fr-1')
+  await press(ui, 'dismiss')
+  await ui.unmount()
+
+  expect(seen.dismissed).toEqual([{ ids: ['fr-1'], action: 'dismiss' }])
+  expect(seen.closed).toEqual(['frictions'])
+})
+
+for (const answer of ['Keep it', null]) {
+  test(`answering the dismiss question with ${answer === null ? 'nothing' : answer} dismisses nothing`, async ($, on) => {
+    const seen = engine(on)
+    answerDismiss(on, answer)
+    await $.command.run(TYPED)
+
+    const { ui } = await drawPane($)
+    await press(ui, 'fr-2')
+    await press(ui, 'dismiss')
+    const shown = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+    await ui.unmount()
+
+    expect(seen.dismissed).toEqual([])
+    expect(shown).toContain('Dismiss this friction')
+  })
+}
+
+const FAILED_DISMISSALS: { name: string; reply: { text: string; isError: boolean } | 'throw'; says: string }[] = [
+  {
+    name: 'a refusal',
+    reply: { text: 'Nothing was changed. {"frictions":[{"frictionId":"fr-2","status":"refused"}]}', isError: true },
+    says: "Quotient didn't dismiss it. If this keeps happening, email support@getquotient.com.",
+  },
+  {
+    name: 'a reply that does not say it was dismissed',
+    reply: { text: '{"frictions":[]}', isError: false },
+    says: "Quotient didn't dismiss it. If this keeps happening, email support@getquotient.com.",
+  },
+  {
+    name: 'an ended trial',
+    reply: { text: "Your company's Quotient free trial has ended, so the plugin has stopped working.", isError: true },
+    says: "your company's Quotient trial has ended",
+  },
+  { name: 'a call that rejects', reply: 'throw', says: "Quotient couldn't be reached" },
+]
+
+for (const { name, reply, says } of FAILED_DISMISSALS) {
+  test(`after ${name}, the friction stays listed and the transcript says why, with no id`, async ($, on) => {
+    const seen = engine(on, { dismissReply: reply })
+    answerDismiss(on, 'Dismiss')
+    await $.command.run(TYPED)
+
+    const { ui } = await drawPane($)
+    await press(ui, 'fr-2')
+    await press(ui, 'dismiss')
+    await ui.unmount()
+
+    expect(seen.logged.at(-1)).toBe(`Couldn't dismiss "Title of fr-2": ${says}`)
+    expect(seen.logged.join('\n')).not.toContain('frictionId')
+  })
+}

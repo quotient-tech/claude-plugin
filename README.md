@@ -122,10 +122,11 @@ A running session keeps the old version, hooks included, until you run `/reload-
 
 Run `/quotient:setup` once. After that, the plugin works mostly in the background, and you use these commands as you need them:
 
-| Command                | When to use it                                                                                                                                                                                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/quotient:setup`      | Once, to start. Scans for unresolved frictions in your last two weeks of sessions and cloud routine runs, and sends it to Quotient so teammates' agents can look for fixes. Only a setup run in Claude Code on your computer reads cloud routine runs. |
-| `/quotient:list-fixes` | When the status line shows fixes waiting. Lists your frictions that have a teammate's fix, and lets you pick one.                                                                                                                                      |
+| Command | When to use it |
+| --- | --- |
+| `/quotient:setup` | Once, to start. Scans for unresolved frictions in your last two weeks of sessions and cloud routine runs, and sends it to Quotient so teammates' agents can look for fixes. Only a setup run in Claude Code on your computer reads cloud routine runs. |
+| `/quotient:list-fixes` | When the status line shows fixes waiting. Lists your frictions that have a teammate's fix, and lets you pick one, or dismiss a friction you don't agree is one. |
+| `/quotient:dismissed` | To undo a dismissal. Lists the frictions and teammates' fixes you dismissed in the last 30 days, and restores the one you pick. |
 
 In local sessions the plugin runs once a day in the background scanning for new frictions or solutions to teammates' frictions, and shows a status line count of your frictions that have a teammate's fix. See [Commands](docs/commands.md) for the details of each one.
 
@@ -215,7 +216,7 @@ If Claude already read a teammate's fix in this session, further scanning waits 
 
 ### If Claude Code denies quotient's calls
 
-Some of quotient's calls to Quotient happen outside any skill: the `/quotient:list-fixes` pane, recording a fix, the daily runs, the invite link after `/quotient:setup`'s summary, and, in the background, the status line's count and invite reminder, checks for thank-yous, and token usage. Claude Code lets them run unless a deny rule or a hook steps in, such as another plugin's permission hook that asks you or denies them. To have them run without a hook getting in the way, add these rules to `~/.claude/settings.json`, merging them into any `permissions.allow` list you already have:
+Some of quotient's calls to Quotient happen outside any skill: the `/quotient:list-fixes` pane, recording or dismissing a fix, dismissing a friction from the pane, the daily runs, the invite link after `/quotient:setup`'s summary, and, in the background, the status line's count and invite reminder, checks for thank-yous, and token usage. Claude Code lets them run unless a deny rule or a hook steps in, such as another plugin's permission hook that asks you or denies them. To have them run without a hook getting in the way, add these rules to `~/.claude/settings.json`, merging them into any `permissions.allow` list you already have:
 
 ```json
 {
