@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { REPO_ROOTS } from '../hooks/sessions'
 import { runTool } from './fixtures/run-tool'
 
 type On = Parameters<TestBody>[1]
@@ -83,6 +84,10 @@ function engine(
     laterTeammateFiles?: string[]
     remote?: Record<string, unknown>
     routineIds?: Record<string, string[]>
+    repoRoots?: string[]
+    gitLogs?: Record<string, string>
+    localLinks?: string
+    localLinksFail?: boolean
     agents?: { id: string; type: string; status: 'running' | 'completed' }[]
     refused?: string[]
     findExit?: number
@@ -229,6 +234,13 @@ function engine(
     }
     // Lists the files it's given, newest first: here, in the order given.
     if (e.argv[0] === 'ls') return answer(e.argv.filter(arg => arg.startsWith('/')).join('\n') + '\n')
+    // The repos the window's sessions worked in, each one's trailer commits, and local sessions' links.
+    if (e.argv[0] === 'sh' && e.argv[2] === REPO_ROOTS) return answer((opts.repoRoots ?? []).map(root => `${root}\n`).join(''))
+    if (e.argv[0] === 'git') {
+      const log = opts.gitLogs?.[e.argv[2] ?? '']
+      return log === undefined ? answer('', 128) : answer(log)
+    }
+    if (e.argv[0] === 'grep' && e.argv.includes('-rohE')) return answer(opts.localLinks ?? '', opts.localLinksFail ? 2 : opts.localLinks === undefined ? 1 : 0)
     if (e.argv[0] === 'grep' && e.argv.includes('-ohE')) {
       const found = Object.entries(opts.routineIds ?? {}).filter(([file]) => e.argv.includes(file))
       return answer(found.flatMap(([, ids]) => ids).join('\n') + '\n', found.length === 0 ? 1 : 0)
@@ -1869,6 +1881,84 @@ test("start_setup_run's reply gains the routine ids the window's sessions mentio
   const ids = seen.argv.find(argv => argv.includes('-ohE')) ?? []
   expect(ids).not.toContain(`${PROJECTS}/-repo/s5.jsonl`)
   expect(ids.some(arg => arg.includes('-private-tmp-'))).toBe(false)
+})
+
+const CLOUD_A = 'session_01AAAAAAAAAAAAAAAAAAAAAAAA'
+const CLOUD_B = 'session_01BBBBBBBBBBBBBBBBBBBBBBBB'
+const LOCAL = 'session_01LLLLLLLLLLLLLLLLLLLLLLLL'
+
+test("start_setup_run's reply gains the cloud sessions the repos' trailers name, newest first, without local ones", async ($, on) => {
+  const seen = engine(on, {
+    teammateFiles: [`${PROJECTS}/-repo/s5.jsonl`],
+    repoRoots: ['/work/app', '/work/api'],
+    gitLogs: {
+      '/work/app': `1700000100\thttps://claude.ai/code/${CLOUD_B}\n1700000300\thttps://claude.ai/code/${LOCAL}\n`,
+      '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n`,
+    },
+    localLinks: `"remote_session_change","url":"https://claude.ai/code/${LOCAL}\n`,
+  })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  const text = (called.result as unknown as { text: string }[])[0]?.text
+  expect(JSON.parse(String(text)).cloudSessionIds).toEqual([CLOUD_A, CLOUD_B])
+  const roots = seen.argv.find(argv => argv[0] === 'sh' && argv[2] === REPO_ROOTS) ?? []
+  expect(roots).toContain(`${PROJECTS}/-repo/s1.jsonl`)
+  expect(roots).not.toContain(`${PROJECTS}/-repo/s5.jsonl`)
+  const git = seen.argv.find(argv => argv[0] === 'git') ?? []
+  expect(git).toContain('--all')
+  expect(git).toContain('--since')
+})
+
+test("a repo whose git log fails gives no cloud sessions, and the others still do", async ($, on) => {
+  engine(on, {
+    repoRoots: ['/work/gone', '/work/api'],
+    gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` },
+  })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  const text = (called.result as unknown as { text: string }[])[0]?.text
+  expect(JSON.parse(String(text)).cloudSessionIds).toEqual([CLOUD_A])
+})
+
+test("a pinned window reads the trailers of its own days", async ($, on) => {
+  const seen = engine(on, {
+    env: { QUOTIENT_SETUP_WINDOW_END: '2026-10-30' },
+    repoRoots: ['/work/api'],
+    gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` },
+  })
+  await $.command.run(TYPED_SETUP)
+
+  await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  const git = seen.argv.find(argv => argv[0] === 'git') ?? []
+  expect(git.slice(git.indexOf('--since'), git.indexOf('--since') + 4)).toEqual(['--since', '2026-10-16', '--until', '2026-10-30'])
+})
+
+test("in a cloud session, start_setup_run's reply gains no cloud sessions", async ($, on) => {
+  const seen = engine(on, {
+    env: { CLAUDE_CODE_REMOTE: 'true' },
+    repoRoots: ['/work/api'],
+    gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` },
+  })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  expect(called.text).toBe(JSON.stringify({ runId: 'run-1', startedAt: '2026-10-29T12:00:00Z', reviewedSources: [] }))
+  expect(seen.argv.some(argv => argv[0] === 'git')).toBe(false)
+})
+
+test("when quotient can't read local sessions' links, start_setup_run's reply gains no cloud sessions", async ($, on) => {
+  engine(on, { repoRoots: ['/work/api'], gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` }, localLinksFail: true })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  expect(called.text).toBe(JSON.stringify({ runId: 'run-1', startedAt: '2026-10-29T12:00:00Z', reviewedSources: [] }))
 })
 
 test("when quotient can't check sessions for teammates' fixes, start_setup_run's reply gains no routine ids", async ($, on) => {

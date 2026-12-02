@@ -16,19 +16,22 @@ import type {
   SetupTopFriction,
   StatusParts,
 } from '../types'
-import { fullPath, globRoot, isConfigPath, isQuotientSkill, isSkippedProject, QUOTIENT_PREFIXES, TEAMMATE_TOOL_USE } from './sandbox'
+import { fullPath, globRoot, isConfigPath, isQuotientSkill, isSkippedProject, QUOTIENT_PREFIXES, safeRepos, TEAMMATE_TOOL_USE } from './sandbox'
 import { callFailure, errorText, SERVER_KEY, serverFor, statusLine } from './state'
 import { cleanText, CLOUD_ROUTINES_LOCAL_ONLY, isWebLink, MAX_TEXT, plural, textError } from './text'
 import { IMPACTS, impactLabel } from './impact'
 import { compactRoutines, digest, runLogDigest } from './digest'
 import type { TranscriptLine } from './digest'
 import {
+  cloudSessionIdsFrom,
   CONFIG_FOLDER,
   heldVerdict,
   holdsTeammateText,
   LINES_PER_READ,
+  LOCAL_SESSION_LINK,
   projectFolders,
   QUOTIENT_STARTED,
+  REPO_ROOTS,
   transcriptFindArgs,
 } from './sessions'
 
@@ -1044,19 +1047,27 @@ async function lookUpDirs($: Api): Promise<SetupRun['dirs']> {
 /**
  * Adds what quotient knows to a `start_setup_run` reply: a pinned window's
  * end as its `startedAt`, so the skill's "two weeks before `startedAt`" is
- * the pinned window, and the routine ids the window's sessions mention. The
- * model only reads these, and never sends them back to Quotient. The company
+ * the pinned window, the routine ids the window's sessions mention, and the
+ * cloud sessions their repos' commits name. The model only reads these, and
+ * never sends them back to Quotient. The company
  * the operator joined is taken out: only quotient draws it.
  *
  * @param text - The reply's text
  * @param window - The pinned window, or undefined when none is pinned
  * @param routineIds - The routine ids, or undefined when none were found
+ * @param cloudSessionIds - The cloud session ids, or undefined when none were found
  * @returns The changed reply, or undefined to leave it as it was sent
  */
-function withStartAdditions(text: string | undefined, window: PinnedWindow | undefined, routineIds: string[] | undefined): string | undefined {
+function withStartAdditions(
+  text: string | undefined,
+  window: PinnedWindow | undefined,
+  routineIds: string[] | undefined,
+  cloudSessionIds: string[] | undefined,
+): string | undefined {
   const additions = {
     ...(window === undefined ? {} : { startedAt: `${window.end}T00:00:00Z` }),
     ...(routineIds === undefined || routineIds.length === 0 ? {} : { routineIdsInSessions: routineIds }),
+    ...(cloudSessionIds === undefined || cloudSessionIds.length === 0 ? {} : { cloudSessionIds }),
   }
   if (text === undefined) return undefined
   try {
@@ -1480,6 +1491,45 @@ async function routineIdsInSessions($: Api, dirs: SetupRun['dirs'], window?: Pin
     .map(([id]) => id)
 }
 
+/**
+ * Finds the cloud sessions the window's repos name in their commits'
+ * `Claude-Session:` trailers, whoever made the commits: a session the
+ * operator doesn't own can't be read, so the skill skips it. The repos are
+ * the ones the window's sessions worked in, leaving out sessions that hold
+ * teammates' fixes. Sessions that ran on this machine are left out.
+ *
+ * @param $ - The engine
+ * @param dirs - The config folder and the daily-run folder
+ * @param window - Fixed days in place of the last two weeks, when pinned
+ * @returns The session ids, newest first, or undefined when they couldn't be found safely
+ */
+async function cloudSessionIds($: Api, dirs: SetupRun['dirs'], window?: PinnedWindow): Promise<string[] | undefined> {
+  if (dirs === null) return undefined
+  const files = await windowFiles($, dirs, window)
+  const held = await teammateHolders($, files)
+  if (held === null) return undefined
+  const readable = files.filter(file => !held.includes(file))
+  if (readable.length === 0) return []
+  const roots = await $.process.run(['sh', '-c', REPO_ROOTS, 'sh', ...readable], { timeoutMs: 30_000 })
+  if (roots.exitCode !== 0) return undefined
+  const repos = safeRepos(roots.stdout.split('\n').filter(root => root !== ''), dirs)
+  if (repos.length === 0) return []
+  const days = window === undefined ? ['--since', `${WINDOW_DAYS} days ago`] : ['--since', window.start, '--until', window.end]
+  const format = '--format=%ct%x09%(trailers:key=Claude-Session,valueonly,separator=%x20)'
+  const logs = await Promise.all(
+    repos.map(repo =>
+      $.process
+        .run(['git', '-C', repo, 'log', '--all', '--grep=Claude-Session:', ...days, format], { timeoutMs: 30_000 })
+        .then(log => (log.exitCode === 0 ? log.stdout : ''))
+        .catch(() => ''),
+    ),
+  )
+  const local = await $.process.run(['grep', '-rohE', '--include=*.jsonl', '--', LOCAL_SESSION_LINK, `${dirs.config}/projects`], { timeoutMs: 30_000 })
+  // grep exits 1 when no file matched.
+  if (local.exitCode !== 0 && local.exitCode !== 1) return undefined
+  return cloudSessionIdsFrom(logs, local.stdout)
+}
+
 // How many of a recurring automated job's runs setup reviews: about the
 // square root of its run count, so a job that runs on every change gets more
 // than a daily one, but never all of them.
@@ -1756,8 +1806,12 @@ export const registerSetup: Register = on => {
       const joinedCompany = joinedCompanyFrom(called.text)
       await update($, run, latest => ({ ...latest, joinedCompany }))
       const window = pinnedWindow(await $.env.get('QUOTIENT_SETUP_WINDOW_END'))
-      const routineIds = await routineIdsInSessions($, (await read($, run)).dirs, window).catch(() => undefined)
-      const added = withStartAdditions(called.text, window, routineIds)
+      const dirs = (await read($, run)).dirs
+      const routineIds = await routineIdsInSessions($, dirs, window).catch(() => undefined)
+      // RemoteTrigger, which reads a cloud session's log, is off in a cloud session.
+      const isCloud = (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true'
+      const cloudIds = isCloud ? undefined : await cloudSessionIds($, dirs, window).catch(() => undefined)
+      const added = withStartAdditions(called.text, window, routineIds, cloudIds)
       if (added !== undefined) return { result: [{ type: 'text', text: added }] } as unknown as typeof called
     }
     return answerTeammateCall($, e as unknown as Record<string, unknown>, e.agentId, called)
