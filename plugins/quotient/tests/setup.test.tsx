@@ -2429,6 +2429,31 @@ test('a start call with checksTeammates false draws the usual start line', async
   expect(shown).not.toContain('teammates')
 })
 
+test('the start message counts cloud sessions apart from cloud routine runs', async ($, on) => {
+  engine(on)
+
+  const { shown } = await drawStart($, { ...START, cloudSessions: 2 })
+
+  expect(shown).toContain('Reviewing 64 sessions, 3 automated runs, 10 cloud routine runs and 2 cloud sessions from Oct 15 to Oct 29')
+})
+
+test('the sources setup reviews include its cloud sessions', async ($, on) => {
+  engine(on)
+  await $.command.run(TYPED_SETUP)
+
+  await drawStart($, { ...START, cloudSessions: 2 })
+
+  expect(await band($)).toBe('0 of 79 sources reviewed')
+})
+
+test('in a cloud session, the start message counts no cloud sessions', async ($, on) => {
+  engine(on, { env: { CLAUDE_CODE_REMOTE: 'true' } })
+
+  const { shown } = await drawStart($, { ...START, cloudSessions: 2 })
+
+  expect(shown).toContain('Reviewing 64 sessions and 3 automated runs from Oct 15 to Oct 29')
+})
+
 test('counts of one in the start message are singular', async ($, on) => {
   engine(on)
 
@@ -2518,6 +2543,8 @@ test('a start line with nothing to review says so', async ($, on) => {
 for (const [why, change, message] of [
   ['a negative count', { sessions: -1 }, 'sessions: must be a whole number of at least 0'],
   ['a fractional count', { cloudRuns: 1.5 }, 'cloudRuns: must be a whole number of at least 0'],
+  ['a fractional cloud session count', { cloudSessions: 1.5 }, 'cloudSessions: must be a whole number of at least 0'],
+  ['a negative cloud session count', { cloudSessions: -1 }, 'cloudSessions: must be a whole number of at least 0'],
   ['a missing count', { automatedRuns: undefined }, 'automatedRuns: must be a whole number of at least 0'],
   ['a day not written as Mon D', { firstDay: '2026-10-15' }, 'firstDay: must be a day like Oct 15'],
   ['a day with a leading zero', { lastDay: 'Nov 02' }, 'lastDay: must be a day like Oct 15'],

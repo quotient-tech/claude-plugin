@@ -104,6 +104,7 @@ const START_SCHEMA = {
     sessions: { type: 'integer', minimum: 0, description: "Only when quotient couldn't count them: its reply says" },
     automatedRuns: { type: 'integer', minimum: 0, description: "Only when quotient couldn't count them: its reply says" },
     cloudRuns: { type: 'integer', minimum: 0, description: 'The routine runs this setup will review' },
+    cloudSessions: { type: 'integer', minimum: 0, description: 'The cloud sessions this setup will review' },
     firstDay: { type: 'string', description: 'Like Oct 15' },
     lastDay: { type: 'string', description: 'Like Oct 29' },
     checksTeammates: { type: 'boolean', description: "Whether setup also checks the operator's setup for teammates' fixes" },
@@ -302,9 +303,9 @@ function isCount(value: unknown, min: number): value is number {
  * @returns The start values, or the first refusal as one line naming the field
  */
 export function checkStart(input: Record<string, unknown>, counted?: SourceCounts): Checked<SetupStart> {
-  const { cloudRuns, firstDay, lastDay, checksTeammates } = input
+  const { cloudRuns, cloudSessions = 0, firstDay, lastDay, checksTeammates } = input
   const { sessions, automatedRuns } = counted ?? input
-  for (const [field, value] of Object.entries({ sessions, automatedRuns, cloudRuns })) {
+  for (const [field, value] of Object.entries({ sessions, automatedRuns, cloudRuns, cloudSessions })) {
     if (!isCount(value, 0)) return { error: `${field}: must be a whole number of at least 0` }
   }
   for (const [field, value] of Object.entries({ firstDay, lastDay })) {
@@ -318,6 +319,7 @@ export function checkStart(input: Record<string, unknown>, counted?: SourceCount
       sessions: sessions as number,
       automatedRuns: automatedRuns as number,
       cloudRuns: cloudRuns as number,
+      cloudSessions: cloudSessions as number,
       firstDay: firstDay as string,
       lastDay: lastDay as string,
       checksTeammates: checksTeammates === true,
@@ -542,12 +544,13 @@ function listed(items: readonly string[]): string {
  * @returns The start message
  */
 function startTree({ Box, Text }: Els, start: SetupStart, joinedCompany: string | null) {
-  const { sessions, automatedRuns, cloudRuns, firstDay, lastDay, checksTeammates, isCloud } = start
+  const { sessions, automatedRuns, cloudRuns, cloudSessions, firstDay, lastDay, checksTeammates, isCloud } = start
   const teammates = checksTeammates ? TEAMMATES_CLAUSE : ''
   const counts = [
     [sessions, 'session'],
     [automatedRuns, 'automated run'],
     [cloudRuns, 'cloud routine run'],
+    [cloudSessions, 'cloud session'],
   ] as const
   const clauses = counts.filter(([count]) => count > 0).map(([count, noun]) => plural(count, noun))
   const reviewed = clauses.length === 0 ? 'no sessions' : listed(clauses)
@@ -1127,8 +1130,8 @@ function reviewedFrom(name: string, input: Record<string, unknown>, text: string
  */
 function progress(current: SetupRun): string {
   if (current.start === null) return 'Quotient setup is getting ready…'
-  const { sessions, automatedRuns, cloudRuns } = current.start
-  const reviewed = `${current.reviewedIds.length} of ${sessions + automatedRuns + cloudRuns} sources reviewed`
+  const { sessions, automatedRuns, cloudRuns, cloudSessions } = current.start
+  const reviewed = `${current.reviewedIds.length} of ${sessions + automatedRuns + cloudRuns + cloudSessions} sources reviewed`
   const answers = current.teammateAnswers
   if (answers.length === 0) return reviewed
   const fixes = answers.filter(answer => answer.fix !== null).length
@@ -1213,7 +1216,7 @@ async function answerStart(
   if (checked.error !== undefined) return { deny: checked.error }
   const isCloud = (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true'
   const pinned = window === undefined ? checked.value : { ...checked.value, firstDay: window.firstDay, lastDay: window.lastDay }
-  const start = isCloud ? { ...pinned, cloudRuns: 0, isCloud } : pinned
+  const start = isCloud ? { ...pinned, cloudRuns: 0, cloudSessions: 0, isCloud } : pinned
   const goOn = isCloud ? `${CLOUD_START} ${GO_ON}` : GO_ON
   if (toolUseId !== undefined) {
     const { joinedCompany } = await read($, run)
