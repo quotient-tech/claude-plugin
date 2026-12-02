@@ -85,6 +85,7 @@ Cloud routine runs can be read. Use the RemoteTrigger tool: `list`, `get`, `list
 - **If Claude Code saves a RemoteTrigger reply to a file, read that file with Read, never Bash:** quotient refuses shell reads there. During setup quotient shortens routine lists and digests run logs, so this is rare.
 - **Call RemoteTrigger from the main session.** Subagents can't load it, so fetch the run logs yourself before handing any analysis to a subagent.
 - **During setup, each `get_run_log` page arrives as a digest,** like a session's: errors, the operator's prompts, the run's result and repeated calls, each numbered `E<n>`. When the page runs long, plain tool events are cut first, then the agent's text, then repeated calls. Cite a run's evidence by those event numbers and short quotes.
+- **A run log quotient withholds fetched teammates' frictions or fixes: skip it, and never count, review or record it.** This holds for cloud sessions too.
 - **`get_run_log` shows only the newest 200 events,** so a run's setup phase (environment, dependency installs) is usually cut off. Read only the newest page of a run's log, and pass `next_cursor` for the older events only when the newest page shows setup friction.
 - **Sample, don't read everything:** 2–3 runs per recurring routine from the window, including the latest. Say which runs were sampled.
 - **Also compare each recurring routine's saved prompt with what its runs report.** Look for truncated instructions, connectors it doesn't need, and the wrong time zone.

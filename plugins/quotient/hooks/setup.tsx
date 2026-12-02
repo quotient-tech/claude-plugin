@@ -16,7 +16,7 @@ import type {
   SetupTopFriction,
   StatusParts,
 } from '../types'
-import { fullPath, globRoot, isConfigPath, isQuotientSkill, isSkippedProject, QUOTIENT_PREFIXES, safeRepos, TEAMMATE_TOOL_USE } from './sandbox'
+import { fullPath, globRoot, isConfigPath, isQuotientSkill, isSkippedProject, QUOTIENT_PREFIXES, safeRepos, TEAMMATE_TOOL_IN_LOG, TEAMMATE_TOOL_USE } from './sandbox'
 import { callFailure, errorText, SERVER_KEY, serverFor, statusLine } from './state'
 import { cleanText, CLOUD_ROUTINES_LOCAL_ONLY, isWebLink, MAX_TEXT, plural, textError } from './text'
 import { IMPACTS, impactLabel } from './impact'
@@ -1244,12 +1244,14 @@ const NOT_LISTED = 'setup_digest reads only the sources setup_start listed in th
 const NOT_SETUP = 'setup_digest works only while /quotient:setup is running'
 const HOLDS_FIXES = "This session's transcript holds teammates' fixes, which setup never reads: skip it"
 const UNCHECKED = "quotient couldn't check this transcript for teammates' fixes, so it isn't read: skip it"
+const WITHHELD_LOG = "(quotient withheld this log: its run fetched teammates' frictions or fixes, which setup never reads. Skip it, and never count, review or record it.)"
 
 /**
  * Shortens a RemoteTrigger reply setup reads, keeping its shape: a routine
  * list or routine to the fields setup reads, and a run log to one short line
- * per event. Any other reply, or one that isn't what it should be, goes on
- * unchanged.
+ * per event. A run log whose run fetched teammates' frictions or fixes is
+ * withheld whole. Any other reply, or one that isn't what it should be, goes
+ * on unchanged.
  *
  * @param called - The call's outcome
  * @param action - The call's action, such as `list` or `get_run_log`
@@ -1260,7 +1262,8 @@ function compactRemote<R extends { result?: unknown }>(called: R, action: unknow
   if (result === null || typeof result !== 'object' || Array.isArray(result)) return called
   const reply = result as Record<string, unknown>
   if (action === 'get_run_log' && typeof reply.summary === 'string') {
-    return { ...called, result: { ...reply, summary: runLogDigest(reply.summary) } }
+    const summary = TEAMMATE_TOOL_IN_LOG.test(reply.summary) ? WITHHELD_LOG : runLogDigest(reply.summary)
+    return { ...called, result: { ...reply, summary } }
   }
   const json = (action === 'list' || action === 'get') && typeof reply.json === 'string' ? compactRoutines(reply.json) : null
   return json === null ? called : { ...called, result: { ...reply, json } }
@@ -1529,7 +1532,8 @@ async function cloudSessionIds($: Api, dirs: SetupRun['dirs'], window?: PinnedWi
   )
   const local = await $.process.run(['grep', '-rohE', '--include=*.jsonl', '--', LOCAL_SESSION_LINK, `${dirs.config}/projects`], { timeoutMs: 30_000 })
   // grep exits 1 when no file matched.
-  if (local.exitCode !== 0 && local.exitCode !== 1) return undefined
+  // Cut-off output would miss local sessions, which would then pass as cloud sessions.
+  if ((local.exitCode !== 0 && local.exitCode !== 1) || local.isStdoutTruncated) return undefined
   return cloudSessionIdsFrom(logs, local.stdout)
 }
 

@@ -88,6 +88,7 @@ function engine(
     gitLogs?: Record<string, string>
     localLinks?: string
     localLinksFail?: boolean
+    localLinksTruncated?: boolean
     agents?: { id: string; type: string; status: 'running' | 'completed' }[]
     refused?: string[]
     findExit?: number
@@ -240,7 +241,10 @@ function engine(
       const log = opts.gitLogs?.[e.argv[2] ?? '']
       return log === undefined ? answer('', 128) : answer(log)
     }
-    if (e.argv[0] === 'grep' && e.argv.includes('-rohE')) return answer(opts.localLinks ?? '', opts.localLinksFail ? 2 : opts.localLinks === undefined ? 1 : 0)
+    if (e.argv[0] === 'grep' && e.argv.includes('-rohE')) {
+      if (opts.localLinksTruncated) return { value: { ...answer(opts.localLinks ?? '').value, isStdoutTruncated: true } }
+      return answer(opts.localLinks ?? '', opts.localLinksFail ? 2 : opts.localLinks === undefined ? 1 : 0)
+    }
     if (e.argv[0] === 'grep' && e.argv.includes('-ohE')) {
       const found = Object.entries(opts.routineIds ?? {}).filter(([file]) => e.argv.includes(file))
       return answer(found.flatMap(([, ids]) => ids).join('\n') + '\n', found.length === 0 ? 1 : 0)
@@ -1961,6 +1965,15 @@ test("when quotient can't read local sessions' links, start_setup_run's reply ga
   expect(called.text).toBe(JSON.stringify({ runId: 'run-1', startedAt: '2026-10-29T12:00:00Z', reviewedSources: [] }))
 })
 
+test("when local sessions' links are cut short, start_setup_run's reply gains no cloud sessions", async ($, on) => {
+  engine(on, { repoRoots: ['/work/api'], gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` }, localLinksTruncated: true })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  expect(called.text).toBe(JSON.stringify({ runId: 'run-1', startedAt: '2026-10-29T12:00:00Z', reviewedSources: [] }))
+})
+
 test("when quotient can't check sessions for teammates' fixes, start_setup_run's reply gains no routine ids", async ($, on) => {
   engine(on, { routineIds: { [`${PROJECTS}/-repo/s1.jsonl`]: ['trig_0000000001'] }, teammateGrepFails: true })
   await $.command.run(TYPED_SETUP)
@@ -2257,6 +2270,41 @@ test('during setup, an older run-log page fetched with next_cursor is digested t
   expect(String(called.result.summary)).toContain('quotient digested this log for setup')
   expect(String(called.result.summary).length).toBeLessThanOrEqual(16_000)
 })
+
+/**
+ * A run log whose run called one of Quotient's tools that return teammates' text.
+ *
+ * @param call - The event that made the call
+ * @returns The `get_run_log` reply
+ */
+const teammateLog = (call: string) => ({
+  status: 'ok',
+  json: JSON.stringify({ session_id: 'session_01', events_fetched: 3, events_shown: 3, next_cursor: null }),
+  summary: [
+    '[2026-11-08T06:00:01.000000Z] user: /quotient:fix-friction',
+    `[2026-11-08T06:00:02.000000Z] ${call}`,
+    '[2026-11-08T06:00:03.000000Z] tool_result: a teammate wrote: pin the node version',
+  ].join('\n'),
+})
+
+for (const [name, call] of [
+  ['a direct call', 'tool_use mcp__plugin_quotient_agex__list_my_frictions: {}'],
+  ['a call from a script', 'tool_use REPL: {"code":"await tools.mcp__claude_ai_Quotient__list_teammate_frictions({})"}'],
+] as const) {
+  test(`during setup, a run log that fetched teammates' text through ${name} is withheld`, async ($, on) => {
+    const log = teammateLog(call)
+    engine(on, { remote: log })
+    await $.command.run(TYPED_SETUP)
+
+    const called = (await callTool($, 'RemoteTrigger', 'toolu_log', { action: 'get_run_log', session_id: 'session_01' })) as unknown as {
+      result: Record<string, unknown>
+    }
+
+    expect(String(called.result.summary)).toContain("quotient withheld this log: its run fetched teammates' frictions or fixes")
+    expect(String(called.result.summary)).not.toContain('pin the node version')
+    expect(called.result.json).toBe(log.json)
+  })
+}
 
 test('outside setup, a RemoteTrigger run log is left alone', async ($, on) => {
   engine(on, { remote: FULL_LOG })

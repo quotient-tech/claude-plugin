@@ -786,6 +786,7 @@ test("setup: reads its cloud sessions before the start message, and skips a team
   assert.match(sessions, /until 10 have been read/);
   assert.match(sessions, /A reply with status 404 is a teammate's session: skip it, and never count, review or record it\./);
   assert.match(sessions, /environment frictions/);
+  assert.match(body, /A run log quotient withholds fetched teammates' frictions or fixes: skip it, and never count, review or record it\./);
   assert.match(sessions, /An id that matches a routine run's `cse_` id after its prefix is that routine run: skip it\./);
   const start = body.slice(body.indexOf("## Start message"), body.indexOf("## Progress"));
   assert.match(start, /`cloudSessions`/);
