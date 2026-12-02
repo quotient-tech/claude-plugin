@@ -33,9 +33,9 @@ const MAX_DETAIL_ROWS = 40
 const LIST_TOP_LINES = 3
 // The details' lines besides the title, the meta line, the description and
 // the fixes: the band and a blank line, the label, the found date and a blank
-// line, a blank line and the fixes' label, a blank line and the dismiss
-// button, and the footer's three lines.
-const DETAIL_FIXED_LINES = 12
+// line, a blank line and the fixes' label, a blank line, the rule and the two
+// action buttons, and the footer's three lines.
+const DETAIL_FIXED_LINES = 14
 
 const OPENED = 'Opened your frictions in a side pane'
 const NO_FIXES = "No fixes from teammates yet. They'll show up in the status line when they arrive."
@@ -52,7 +52,8 @@ const LIST_HINTS = '↑↓ move · Enter open · Esc close'
 const EMPTY_HINTS = 'Esc close'
 const WORKING_HINTS = 'working on 1 in the main thread'
 const DETAIL_HINTS = '↑↓ choose · Enter select · Esc back'
-const DISMISS_LABEL = 'Dismiss this friction'
+const DISMISS_LABEL = 'Dismiss'
+const BACK_LABEL = 'Back to list'
 const DISMISS_QUESTION = "Dismiss this friction? Teammates' agents will stop looking for fixes, and it leaves your lists."
 const DISMISS = 'Dismiss'
 const KEEP = 'Keep it'
@@ -641,7 +642,7 @@ export const registerListFixes: Register = on => {
           </Text>
           {row.description !== row.title && <Text dimColor>{row.description}</Text>}
         </Box>
-        <Box flexDirection="column" marginTop={1} flexGrow={1}>
+        <Box flexDirection="column" marginTop={1}>
           <Text bold color="success">
             FIXES FROM TEAMMATES
           </Text>
@@ -656,9 +657,15 @@ export const registerListFixes: Register = on => {
             }),
           )}
         </Box>
-        <Box marginTop={1}>
+        {/* The actions sit right under the fixes, not at the pane's foot,
+            so they're in view without scrolling past the fixes. */}
+        <Box flexDirection="column" marginTop={1} flexGrow={1}>
+          <Text dimColor>{'┄'.repeat(Math.max(1, columns))}</Text>
           <Button key="dismiss" plain onPress={() => dismissFriction($, row)}>
-            <Text dimColor>{DISMISS_LABEL}</Text>
+            <Text>{DISMISS_LABEL}</Text>
+          </Button>
+          <Button key="back" plain onPress={() => backToList($, row.id)}>
+            <Text>{BACK_LABEL}</Text>
           </Button>
         </Box>
         {footerTree(els, DETAIL_HINTS, columns)}

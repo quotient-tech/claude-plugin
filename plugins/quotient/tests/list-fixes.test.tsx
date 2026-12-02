@@ -588,15 +588,17 @@ test('a friction with fixes to use opens details that lead with the friction, th
     'implemented · found 2026-10-20',
     'recommended · found 2026-10-21',
     'found 2026-10-22',
-    'Dismiss this friction',
+    'Dismiss',
+    'Back to list',
     '↑↓ choose · Enter select · Esc back',
   ])
   // Only the fixes still to implement can be picked; the first of them is
-  // recommended. The friction itself can be dismissed.
+  // recommended. The friction itself can be dismissed, or the list shown again.
   expect(buttons.map(button => [button.key, button.text])).toEqual([
     ['fix:s-2b', '2. A prompt only'],
     ['fix:s-2c', '3. Use the Node 26 image'],
-    ['dismiss', 'Dismiss this friction'],
+    ['dismiss', 'Dismiss'],
+    ['back', 'Back to list'],
   ])
   expect((await ui.findAll({ type: 'Text', text: 'recommended · ' })).length).toBeGreaterThan(0)
   await ui.unmount()
@@ -755,6 +757,23 @@ test('dismissing a friction from its details asks first, dismisses it in Quotien
   expect(seen.commands).toEqual([])
 })
 
+test('Back to list in the details shows the list again and dismisses nothing', async ($, on) => {
+  const seen = engine(on)
+  await $.command.run(TYPED)
+
+  const { ui } = await drawPane($)
+  await press(ui, 'fr-2')
+  // Going back to the list ends by scrolling to the row, which the test kit
+  // doesn't hand to a test's hooks.
+  await expect(ui.press({ key: 'back' })).rejects.toThrow(/no implementation for ui\.scroll/)
+  const shown = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+  await ui.unmount()
+
+  expect(shown).toContain('FIXES READY · 2')
+  expect(seen.dismissed).toEqual([])
+  expect(seen.commands).toEqual([])
+})
+
 test('dismissing the only friction left closes the pane', async ($, on) => {
   const seen = engine(on, { replies: [page([ROWS[0]])] })
   answerDismiss(on, 'Dismiss')
@@ -782,7 +801,7 @@ for (const answer of ['Keep it', null]) {
     await ui.unmount()
 
     expect(seen.dismissed).toEqual([])
-    expect(shown).toContain('Dismiss this friction')
+    expect(shown).toContain('Dismiss')
   })
 }
 
