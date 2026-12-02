@@ -663,7 +663,7 @@ test("setup: after each batch, sends its frictions in one call, then records its
   assert.match(steps, /When it found none, skip the call\./);
   assert.match(
     body,
-    /Do the same for a batch you review yourself, and for the routine runs you sampled: one `submit_frictions` call with what you found, then `record_setup_progress`\./,
+    /Do the same for a batch you review yourself, and for the routine runs you sampled and the cloud sessions you read: one `submit_frictions` call with what you found, then `record_setup_progress`\./,
   );
 });
 
@@ -686,7 +686,7 @@ test("setup: sends a short title with each friction, and shows titles in the sum
 test("setup: counts the sessions each friction appeared in against every source the run reviews", () => {
   const { body } = skill("setup");
   assert.match(body, /- `affectedSessionCount`: that number of sessions and routine runs it appeared in/);
-  assert.match(body, /- `reviewedSessionCount`: how many sessions, automated runs and cloud routine runs this setup reviews in all: the sum of the three counts in the start message\. It is/);
+  assert.match(body, /- `reviewedSessionCount`: how many sessions, automated runs, cloud routine runs and cloud sessions this setup reviews in all: the sum of the counts in the start message\. It is/);
   assert.match(body, /never smaller than `affectedSessionCount`/);
   assert.match(body, /as a whole number of at least 1/);
   assert.match(body, /send its `frictionId` with the new frequency, `affectedSessionCount`, impact and severity, and `reviewedSessionCount` set to this run's total/);
@@ -773,6 +773,21 @@ test("setup: in a cloud session, reviews only this session and reads no cloud ro
   assert.match(start, /In a cloud session, call it with `cloudRuns: 0`, without listing any routines/);
 });
 
+// quotient lists the cloud sessions commits name, whoever made them; Claude
+// Code's API answers a teammate's with 404, and setup never reviews it.
+test("setup: reads its cloud sessions before the start message, and skips a teammate's", () => {
+  const { body } = skill("setup");
+  const sessions = body.slice(body.indexOf("## Cloud sessions"), body.indexOf("## Start message"));
+  assert.ok(body.indexOf("## Cloud routines") < body.indexOf("## Cloud sessions"), "cloud sessions follow the routines");
+  assert.match(sessions, /^## Cloud sessions\nIn a cloud session, skip this section\./);
+  assert.match(sessions, /`cloudSessionIds`/);
+  assert.match(sessions, /until 10 have been read/);
+  assert.match(sessions, /A reply with status 404 is a teammate's session: skip it, and never count, review or record it\./);
+  assert.match(sessions, /environment frictions/);
+  const start = body.slice(body.indexOf("## Start message"), body.indexOf("## Progress"));
+  assert.match(start, /`cloudSessions`/);
+});
+
 // Subagents reviewing in parallel would race on friction numbering and queue
 // duplicates, and a run that records progress only at the end can't resume.
 test("setup: only the main agent writes frictions and records progress, after every batch", () => {
@@ -807,7 +822,7 @@ test("setup: reviews the batches setup_start lists, through each source's digest
 // straight to the upload instead of reviewing every session again.
 test("setup: finishes the run only once every source is recorded, and takes its counts from it", () => {
   const { body } = skill("setup");
-  const record = body.indexOf("When every session and sampled routine run in the window has been recorded");
+  const record = body.indexOf("When every session, sampled routine run and cloud session you read in the window has been recorded");
   const finish = body.indexOf("call `finish_setup_run` with the run's `runId`");
   assert.ok(record >= 0 && finish > record, "finish_setup_run must follow the last recorded batch");
   assert.match(body, /`newCount`/);
