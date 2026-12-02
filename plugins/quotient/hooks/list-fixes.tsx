@@ -341,9 +341,11 @@ function symbolColor(symbol: string): 'error' | 'warning' | undefined {
 
 /**
  * Draws the header band, the same in every view: the title, and on the right
- * how long the company's trial has left. The text is padded to the pane's
- * width, so the band's color runs the full width. A pane too narrow for both
- * shows only the title.
+ * how long the company's trial has left. The title is padded up to the label,
+ * or to the pane's width, so the band's color runs the full width. A pane too
+ * narrow for both shows only the title. Each part sits in its own box: Claude
+ * Code lays out a fragment's children as a column, which would put the label
+ * on a line of its own.
  *
  * @param els - The surface's elements
  * @param columns - The pane's body width
@@ -352,17 +354,16 @@ function symbolColor(symbol: string): 'error' | 'warning' | undefined {
  */
 function headerTree({ Box, Text }: Els, columns: number, trial: string | null) {
   const width = columns - 2
-  const fits = trial !== null && TITLE.length + 1 + trial.length <= width
+  const label = trial !== null && TITLE.length + 1 + trial.length <= width ? trial : null
   return (
-    <Box backgroundColor="subtle" paddingX={1}>
-      {fits ? (
-        <>
-          <Text bold>{TITLE}</Text>
-          <Text>{' '.repeat(width - TITLE.length - trial.length)}</Text>
-          <Text dimColor>{trial}</Text>
-        </>
-      ) : (
-        <Text bold>{TITLE.padEnd(Math.max(TITLE.length, width))}</Text>
+    <Box key="header" flexDirection="row" backgroundColor="subtle" paddingX={1}>
+      <Box flexShrink={0}>
+        <Text bold>{TITLE.padEnd(Math.max(TITLE.length, width - (label?.length ?? 0)))}</Text>
+      </Box>
+      {label !== null && (
+        <Box flexShrink={0}>
+          <Text dimColor>{label}</Text>
+        </Box>
       )}
     </Box>
   )

@@ -465,12 +465,15 @@ test("for a company on a trial, the header says how many days it has left, dimme
 
   const { ui, shown } = await drawPane($)
   const label = await ui.find({ type: 'Text', text: '4 days left in trial' })
+  const header = await ui.find({ type: 'Box', key: 'header' })
   await press(ui, 'fr-1')
   const details = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
   await ui.unmount()
 
   expectInOrder(shown, ['Quotient', '4 days left in trial', 'FIXES READY · 2'])
   expect(label?.props.dimColor).toBe(true)
+  // A row, so the label sits beside the title rather than on a line of its own.
+  expect(header?.props.flexDirection).toBe('row')
   expectInOrder(details, ['Quotient', '4 days left in trial', 'FRICTION'])
 })
 
