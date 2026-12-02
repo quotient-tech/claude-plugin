@@ -15,7 +15,7 @@ This repo holds the `quotient` Claude Code plugin and the `quotient` marketplace
 
 - **Running a skill sends to Quotient.** It sends to whichever Quotient `.mcp.json` points at, which is production as shipped. If the plugin's server isn't connected, skills fall back to the `claude.ai Quotient` connector, which always reaches production. Test against dev by setting the URL in your clone's `.mcp.json` as CONTRIBUTING says, never commit that change, and check `/mcp` shows `plugin:quotient:agex` connected to dev before running a skill.
 - **Never show partial data on a malformed tool reply, even when a reviewer bot suggests it.** The mod shows nothing and hands the command to its skill.
-- **A new skill, agent or mod call that reads teammates' text goes through the sandbox** (`hooks/sandbox.ts`, enforced by `hooks/guard.ts`), and a measured `claude -p` run shows it.
+- **A new skill, agent or mod call that reads teammates' text goes through the sandbox** (`hooks/sandbox.ts`, enforced by `hooks/guard.ts`), and a measured `claude -p` run shows it. Teammates' text means frictions and fixes fetched from Quotient's server. Git history and local transcripts on the operator's machine don't count.
 - **Don't rename the plugin.** Every `allowed-tools` rule and the README's permission rules use `mcp__plugin_quotient_agex__*`, which comes from the plugin name and the `.mcp.json` server key.
 
 ## Tests
