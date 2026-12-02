@@ -774,8 +774,10 @@ test("setup: in a cloud session, reviews only this session and reads no cloud ro
 });
 
 // quotient lists the cloud sessions commits name, whoever made them; Claude
-// Code's API answers a teammate's with 404, and setup never reviews it.
-test("setup: reads its cloud sessions before the start message, and skips a teammate's", () => {
+// Code's API answers a teammate's with 404, and setup never reviews it. A
+// scheduled task's run can be named in a commit too, as `session_` plus the
+// part after `cse_` in its routine run id, and setup reviews it only once.
+test("setup: reads its cloud sessions before the start message, and skips a teammate's and a routine run's", () => {
   const { body } = skill("setup");
   const sessions = body.slice(body.indexOf("## Cloud sessions"), body.indexOf("## Start message"));
   assert.ok(body.indexOf("## Cloud routines") < body.indexOf("## Cloud sessions"), "cloud sessions follow the routines");
@@ -784,6 +786,7 @@ test("setup: reads its cloud sessions before the start message, and skips a team
   assert.match(sessions, /until 10 have been read/);
   assert.match(sessions, /A reply with status 404 is a teammate's session: skip it, and never count, review or record it\./);
   assert.match(sessions, /environment frictions/);
+  assert.match(sessions, /An id that matches a routine run's `cse_` id after its prefix is that routine run: skip it\./);
   const start = body.slice(body.indexOf("## Start message"), body.indexOf("## Progress"));
   assert.match(start, /`cloudSessions`/);
 });

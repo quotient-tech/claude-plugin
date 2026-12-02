@@ -96,6 +96,7 @@ In a cloud session, skip this section.
 
 - **Before the start message, go down the list** and call RemoteTrigger `get_run_log` with each id as `session_id`, until 10 have been read or the list ends. Keep each newest page: you review them after the local batches.
 - **A reply with status 404 is a teammate's session: skip it, and never count, review or record it.** Any other error: skip that session too.
+- **An id that matches a routine run's `cse_` id after its prefix is that routine run: skip it.** A scheduled task's commits name its runs as `session_` ids, and you review the run as a routine run.
 - **Review each session as you review a routine run:** its page arrives as a digest, and you pass `next_cursor` for older events only when the newest page shows setup trouble.
 - **A cloud session's `env[...]` events come from its environment setup.** Report a failed clone, setup script or dependency install as environment frictions, like any other friction.
 - **Record each session by its id,** as a routine run is recorded.
