@@ -29,6 +29,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     environment: release
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      previous_tag: ${{ steps.version.outputs.previous_tag }}
     env:
       # Keep in step with CLAUDE_CODE_VERSION in ci.yml.
       CLAUDE_CODE_VERSION: 2.1.307
@@ -72,6 +75,7 @@ jobs:
           echo "Releasing $next (was $current)." | tee -a "$GITHUB_STEP_SUMMARY"
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "tag=v$next" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=v$current" >> "$GITHUB_OUTPUT"
 
       - name: Require a new tag
         env:
@@ -162,3 +166,27 @@ jobs:
         run: |
           gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
           echo "Released [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)." >> "$GITHUB_STEP_SUMMARY"
+
+  # Records the release in Linear's claude-plugin pipeline, linking the issues
+  # whose commits it contains. A separate job, so a Linear failure can be re-run
+  # on its own once the tag is already pushed. The access key is a repository
+  # secret rather than a release environment secret, so this job needs no
+  # second approval.
+  linear-release:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          fetch-depth: 0 # the action scans every commit since the previous tag
+          persist-credentials: false
+      - uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7 # v0.18.3
+        with:
+          access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
+          name: ${{ needs.release.outputs.tag }}
+          version: ${{ needs.release.outputs.tag }}
+          base_ref: ${{ needs.release.outputs.previous_tag }}
+          dry_run: true
