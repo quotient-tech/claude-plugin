@@ -2290,6 +2290,7 @@ const teammateLog = (call: string) => ({
 for (const [name, call] of [
   ['a direct call', 'tool_use mcp__plugin_quotient_agex__list_my_frictions: {}'],
   ['a call from a script', 'tool_use REPL: {"code":"await tools.mcp__claude_ai_Quotient__list_teammate_frictions({})"}'],
+  ['a server with a hyphen in its name', 'tool_use mcp__my-quotient__list_my_frictions: {}'],
 ] as const) {
   test(`during setup, a run log that fetched teammates' text through ${name} is withheld`, async ($, on) => {
     const log = teammateLog(call)
