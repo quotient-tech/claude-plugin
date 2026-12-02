@@ -31,7 +31,7 @@ import {
 } from './sandbox'
 import type { Scope } from './sandbox'
 import { privateText } from './privacy'
-import { LOCKED_QUOTIENT_TOOLS, SETUP_SHELL_COMMANDS } from './sessions'
+import { LOCKED_QUOTIENT_TOOLS, REPO_ROOTS, SETUP_SHELL_COMMANDS } from './sessions'
 import { REVIEW_SHAPE } from './review'
 import { RUN_SHAPE } from './setup'
 import { HIDES_FIXES, SHOWN_ALREADY } from './teammate-text'
@@ -148,8 +148,7 @@ async function lookUpReach($: EngineInterface, withRepos: boolean): Promise<Sand
   if (kept.length === 0) return { dirs, repos: [] }
   const roots = await lines(
     $,
-    `for f; do grep -m1 -o '"cwd":"[^"]*"' "$f" | sed 's/^"cwd":"//; s/"$//'; done | sort -u |
-     while IFS= read -r d; do top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) && (cd "$top" && pwd -P); done | sort -u`,
+    REPO_ROOTS,
     kept,
   )
   return { dirs, repos: safeRepos(roots, dirs) }

@@ -9,6 +9,11 @@
 // command's prompt starts with its command tags, as Claude Code records it,
 // so a prompt that only quotes one doesn't count.
 export const QUOTIENT_STARTED = String.raw`/"type": ?"user"/ && !/"isMeta": ?true/ { if (/"content": ?"<command-(name>\/|message>)quotient:/) print FILENAME; nextfile }`
+// Prints the git repo each given transcript's session worked in, as its real
+// path, once each: the first `cwd` a transcript records, up to its repo's top
+// level. Run with `sh -c`, the transcripts as its arguments.
+export const REPO_ROOTS = `for f; do grep -m1 -o '"cwd":"[^"]*"' "$f" | sed 's/^"cwd":"//; s/"$//'; done | sort -u |
+     while IFS= read -r d; do top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) && (cd "$top" && pwd -P); done | sort -u`
 // The shell commands setup runs while its run holds the transcripts: the
 // line its skill runs as it loads, and the one that sends a cloud session's
 // repository. Each is checked as a Bash call; review-frictions runs none.
