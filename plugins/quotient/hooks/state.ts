@@ -6,8 +6,11 @@
 import type { EngineInterface, McpToolResult } from 'claude-code'
 
 import type { FrictionRow, SolutionRow, StatusParts } from '../types'
+import { plural } from './text'
 
 type Connected = Awaited<ReturnType<EngineInterface['mcp']['connect']>>
+
+const DAY_MS = 24 * 60 * 60 * 1000
 
 // The server's key in the plugin's .mcp.json, and the connector a cloud
 // session reaches the same server through.
@@ -70,6 +73,11 @@ export function errorText(error: unknown): string {
 export interface RowsPage {
   frictions: FrictionRow[]
   nextCursor: string | null
+  /**
+   * When the company's trial ends, as an ISO date; null when it isn't on one,
+   * or when Quotient is older than the field.
+   */
+  trialEndsAt: string | null
 }
 
 /**
@@ -152,8 +160,8 @@ function isRows(value: unknown): value is FrictionRow[] {
  * Reads one page of `list_my_frictions` with `format: "rows"` from its reply.
  *
  * @param result - The tool's reply
- * @returns The page's rows and the next page's cursor, or null when the tool
- *   failed or replied with anything else
+ * @returns The page's rows, the next page's cursor and the trial's end, or
+ *   null when the tool failed or replied with anything else
  */
 export function readPage(result: McpToolResult): RowsPage | null {
   const text = result.content.find(block => block.type === 'text')
@@ -161,12 +169,35 @@ export function readPage(result: McpToolResult): RowsPage | null {
   try {
     const parsed: unknown = JSON.parse(text.text)
     if (typeof parsed !== 'object' || parsed === null) return null
-    const { frictions, nextCursor } = parsed as Record<string, unknown>
+    const { frictions, nextCursor, trialEndsAt } = parsed as Record<string, unknown>
     if (!isRows(frictions) || (nextCursor !== null && typeof nextCursor !== 'string')) return null
-    return { frictions, nextCursor }
+    // Quotient before the field sends none, which reads as no trial.
+    if (trialEndsAt === undefined || trialEndsAt === null) return { frictions, nextCursor, trialEndsAt: null }
+    if (typeof trialEndsAt !== 'string' || Number.isNaN(Date.parse(trialEndsAt))) return null
+    return { frictions, nextCursor, trialEndsAt }
   } catch {
     return null
   }
+}
+
+/**
+ * Says how long a trial has left, counting calendar days in the operator's
+ * own calendar, so a trial ending later today reads as ending today.
+ *
+ * @param trialEndsAt - When the trial ends, as an ISO date
+ * @param now - The time to count from, in milliseconds
+ * @returns Text such as "4 days left in trial" or "Trial ends today", or null
+ *   once the trial has ended
+ */
+export function trialLabel(trialEndsAt: string, now: number): string | null {
+  const end = new Date(trialEndsAt)
+  if (end.getTime() <= now) return null
+  const today = new Date(now)
+  const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  // Rounded, since a day that changes to or from daylight saving time is an
+  // hour longer or shorter.
+  const daysLeft = Math.round((startOfDay(end) - startOfDay(today)) / DAY_MS)
+  return daysLeft === 0 ? 'Trial ends today' : `${plural(daysLeft, 'day')} left in trial`
 }
 
 // How Quotient starts every refusal once a company's trial has ended. An

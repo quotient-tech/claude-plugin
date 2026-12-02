@@ -102,6 +102,10 @@ const PANE = {
 } as const
 
 const SERVER = 'plugin:quotient:agex'
+// A trial ending at 9 a.m. on December 5, and noon four days earlier, in
+// this machine's calendar.
+const TRIAL_END = new Date(2026, 11, 5, 9, 0).toISOString()
+const FOUR_DAYS_BEFORE_TRIAL_END = new Date(2026, 11, 1, 12, 0).getTime()
 const CONNECTOR = 'claude.ai Quotient'
 
 /**
@@ -452,6 +456,61 @@ test('the list shows the header, the count, each row, the note and the key hints
   ])
   expect(buttons.map(button => button.key)).toEqual(['fr-1', 'fr-2'])
   expect(shown).toContain('1 of 3 done')
+})
+
+test("for a company on a trial, the header says how many days it has left, dimmed, in every view", async ($, on) => {
+  await mock.clock(on).advance(FOUR_DAYS_BEFORE_TRIAL_END)
+  engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: TRIAL_END })] })
+  await $.command.run(TYPED)
+
+  const { ui, shown } = await drawPane($)
+  const label = await ui.find({ type: 'Text', text: '4 days left in trial' })
+  const header = await ui.find({ type: 'Box', key: 'header' })
+  await press(ui, 'fr-1')
+  const details = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+  await ui.unmount()
+
+  expectInOrder(shown, ['Quotient', '4 days left in trial', 'FIXES READY · 2'])
+  expect(label?.props.dimColor).toBe(true)
+  // A row, so the label sits beside the title rather than on a line of its own.
+  expect(header?.props.flexDirection).toBe('row')
+  expectInOrder(details, ['Quotient', '4 days left in trial', 'FRICTION'])
+})
+
+test('for a company not on a trial, the header shows only the title', async ($, on) => {
+  await mock.clock(on).advance(FOUR_DAYS_BEFORE_TRIAL_END)
+  engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: null })] })
+  await $.command.run(TYPED)
+
+  const { ui, shown } = await drawPane($)
+  await ui.unmount()
+
+  expect(shown).toContain('Quotient')
+  expect(shown).not.toContain('left in trial')
+})
+
+test('from a Quotient that sends no trial end, the header shows only the title', async ($, on) => {
+  await mock.clock(on).advance(FOUR_DAYS_BEFORE_TRIAL_END)
+  engine(on, { replies: [page(ROWS)] })
+  await $.command.run(TYPED)
+
+  const { ui, shown } = await drawPane($)
+  await ui.unmount()
+
+  expect(shown).toContain('Quotient')
+  expect(shown).not.toContain('left in trial')
+})
+
+test('a pane too narrow for the title and the days left shows only the title', async ($, on) => {
+  await mock.clock(on).advance(FOUR_DAYS_BEFORE_TRIAL_END)
+  engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: TRIAL_END })] })
+  await $.command.run(TYPED)
+
+  const { ui, shown } = await drawPane($, 24)
+  await ui.unmount()
+
+  expect(shown).toContain('Quotient')
+  expect(shown).not.toContain('left in trial')
 })
 
 test('a friction with no teammate fix left to apply is not listed', async ($, on) => {
