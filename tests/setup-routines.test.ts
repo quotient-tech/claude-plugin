@@ -159,3 +159,14 @@ test("an event that isn't a tool call is cut with the agent's text, never counte
   assert.match(runLogDigest(log, 2_000), /E1 \[06:00:01\] system warning: Context is nearly full\./);
   assert.match(runLogDigest(log, 2_000), /\(cut to fit: 40 plain tool calls\)/);
 });
+
+test("a cloud environment's failure lines are kept when a log runs over budget, and its info lines are not", () => {
+  const log = [
+    event(1, "env[info]", "Allocating sandbox"),
+    event(2, "env[error]", "Cloning repository failed: authentication required"),
+    ...Array.from({ length: 60 }, (_, i) => event(i + 3, "assistant", LONG)),
+  ].join("\n");
+  const digested = runLogDigest(log, 2_000);
+  assert.match(digested, /env\[error\]: Cloning repository failed/);
+  assert.doesNotMatch(digested, /env\[info\]: Allocating sandbox/);
+});
