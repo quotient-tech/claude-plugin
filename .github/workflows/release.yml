@@ -189,4 +189,3 @@ jobs:
           name: ${{ needs.release.outputs.tag }}
           version: ${{ needs.release.outputs.tag }}
           base_ref: ${{ needs.release.outputs.previous_tag }}
-          dry_run: true
