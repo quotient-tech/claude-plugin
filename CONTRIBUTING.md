@@ -137,7 +137,7 @@ The marketplace serves the plugin at the latest release tag, not at `main`, so m
    ```
 
 3. The workflow raises `version` in `plugins/quotient/.claude-plugin/plugin.json`, points the marketplace entry at the new tag (`vX.Y.Z`), and runs the validators and `npm test`. Then it pushes the commit and the tag to `main` together and creates the GitHub release with generated notes. If a step fails before the push, nothing changes, so fix the cause and run it again.
-4. If the push succeeded but creating the release failed, the release is already live. Create the GitHub release by hand with `gh release create vX.Y.Z --verify-tag --generate-notes`.
+4. If the push succeeded but creating the release failed, the release is already live. Create the GitHub release by hand with `gh release create vX.Y.Z --verify-tag --generate-notes`. The job that records the release in Linear is skipped in that case, so that release won't appear in Linear.
 5. Users pick it up as the README's [Keep it up to date](README.md#keep-it-up-to-date) says.
 
 Set `version` only in `plugin.json`, never on the marketplace entry. Claude Code uses the `plugin.json` value, and `claude plugin validate` reports the mismatch. `tests/marketplace.test.ts` checks that the marketplace entry's `ref` is `v` followed by that version.
