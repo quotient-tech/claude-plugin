@@ -9,6 +9,11 @@
 // command's prompt starts with its command tags, as Claude Code records it,
 // so a prompt that only quotes one doesn't count.
 export const QUOTIENT_STARTED = String.raw`/"type": ?"user"/ && !/"isMeta": ?true/ { if (/"content": ?"<command-(name>\/|message>)quotient:/) print FILENAME; nextfile }`
+// Prints the git repo each given transcript's session worked in, as its real
+// path, once each: the first `cwd` a transcript records, up to its repo's top
+// level. Run with `sh -c`, the transcripts as its arguments.
+export const REPO_ROOTS = `for f; do grep -m1 -o '"cwd":"[^"]*"' "$f" | sed 's/^"cwd":"//; s/"$//'; done | sort -u |
+     while IFS= read -r d; do top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) && (cd "$top" && pwd -P); done | sort -u`
 // The shell commands setup runs while its run holds the transcripts: the
 // line its skill runs as it loads, and the one that sends a cloud session's
 // repository. Each is checked as a Bash call; review-frictions runs none.
@@ -90,4 +95,40 @@ export function holdsTeammateText(lines: readonly { text: string | null }[], pat
 export function heldVerdict(exitCode: number | undefined): HeldVerdict {
   if (exitCode === 0) return 'holds'
   return exitCode === 1 ? 'clean' : 'unchecked'
+}
+
+// A Claude Code session's claude.ai id, as a `Claude-Session:` trailer or a
+// transcript's link to the session gives it.
+const SESSION_ID = /session_[A-Za-z0-9]+/g
+// A local transcript's link to its own claude.ai session, as an extended
+// regular expression for `grep -ohE`: a session it names ran on this machine.
+export const LOCAL_SESSION_LINK = '"remote_session_change","url":"[^"]*session_[A-Za-z0-9]+'
+// How many cloud sessions setup lists, newest first: more than it reads, since
+// a teammate's session in the list can't be read.
+export const MAX_CLOUD_SESSIONS = 30
+
+/**
+ * Lists the cloud sessions the repos' commits name in their
+ * `Claude-Session:` trailers, newest commit first, leaving out the sessions
+ * that ran on this machine.
+ *
+ * @param logs - Each repo's `git log` output, one commit a line as `<unix time>\\t<trailer values>`
+ * @param localLinks - The links local transcripts hold to their own sessions, as `LOCAL_SESSION_LINK` finds them
+ * @param max - The most ids to list
+ * @returns The session ids, each once, at its newest commit's time
+ */
+export function cloudSessionIdsFrom(logs: readonly string[], localLinks: string, max = MAX_CLOUD_SESSIONS): string[] {
+  const local = new Set(localLinks.match(SESSION_ID) ?? [])
+  const newest = new Map<string, number>()
+  for (const line of logs.flatMap(log => log.split('\n'))) {
+    const [time, values = ''] = line.split('\t')
+    if (!/^\d+$/.test(time ?? '')) continue
+    for (const id of values.match(SESSION_ID) ?? []) {
+      if (!local.has(id)) newest.set(id, Math.max(newest.get(id) ?? 0, Number(time)))
+    }
+  }
+  return [...newest.entries()]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, max)
+    .map(([id]) => id)
 }

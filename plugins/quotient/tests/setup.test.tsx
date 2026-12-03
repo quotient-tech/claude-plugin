@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { REPO_ROOTS } from '../hooks/sessions'
 import { runTool } from './fixtures/run-tool'
 
 type On = Parameters<TestBody>[1]
@@ -83,6 +84,11 @@ function engine(
     laterTeammateFiles?: string[]
     remote?: Record<string, unknown>
     routineIds?: Record<string, string[]>
+    repoRoots?: string[]
+    gitLogs?: Record<string, string>
+    localLinks?: string
+    localLinksFail?: boolean
+    localLinksTruncated?: boolean
     agents?: { id: string; type: string; status: 'running' | 'completed' }[]
     refused?: string[]
     findExit?: number
@@ -229,6 +235,16 @@ function engine(
     }
     // Lists the files it's given, newest first: here, in the order given.
     if (e.argv[0] === 'ls') return answer(e.argv.filter(arg => arg.startsWith('/')).join('\n') + '\n')
+    // The repos the window's sessions worked in, each one's trailer commits, and local sessions' links.
+    if (e.argv[0] === 'sh' && e.argv[2] === REPO_ROOTS) return answer((opts.repoRoots ?? []).map(root => `${root}\n`).join(''))
+    if (e.argv[0] === 'git') {
+      const log = opts.gitLogs?.[e.argv[2] ?? '']
+      return log === undefined ? answer('', 128) : answer(log)
+    }
+    if (e.argv[0] === 'grep' && e.argv.includes('-rohE')) {
+      if (opts.localLinksTruncated) return { value: { ...answer(opts.localLinks ?? '').value, isStdoutTruncated: true } }
+      return answer(opts.localLinks ?? '', opts.localLinksFail ? 2 : opts.localLinks === undefined ? 1 : 0)
+    }
     if (e.argv[0] === 'grep' && e.argv.includes('-ohE')) {
       const found = Object.entries(opts.routineIds ?? {}).filter(([file]) => e.argv.includes(file))
       return answer(found.flatMap(([, ids]) => ids).join('\n') + '\n', found.length === 0 ? 1 : 0)
@@ -1871,6 +1887,93 @@ test("start_setup_run's reply gains the routine ids the window's sessions mentio
   expect(ids.some(arg => arg.includes('-private-tmp-'))).toBe(false)
 })
 
+const CLOUD_A = 'session_01AAAAAAAAAAAAAAAAAAAAAAAA'
+const CLOUD_B = 'session_01BBBBBBBBBBBBBBBBBBBBBBBB'
+const LOCAL = 'session_01LLLLLLLLLLLLLLLLLLLLLLLL'
+
+test("start_setup_run's reply gains the cloud sessions the repos' trailers name, newest first, without local ones", async ($, on) => {
+  const seen = engine(on, {
+    teammateFiles: [`${PROJECTS}/-repo/s5.jsonl`],
+    repoRoots: ['/work/app', '/work/api'],
+    gitLogs: {
+      '/work/app': `1700000100\thttps://claude.ai/code/${CLOUD_B}\n1700000300\thttps://claude.ai/code/${LOCAL}\n`,
+      '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n`,
+    },
+    localLinks: `"remote_session_change","url":"https://claude.ai/code/${LOCAL}\n`,
+  })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  const text = (called.result as unknown as { text: string }[])[0]?.text
+  expect(JSON.parse(String(text)).cloudSessionIds).toEqual([CLOUD_A, CLOUD_B])
+  const roots = seen.argv.find(argv => argv[0] === 'sh' && argv[2] === REPO_ROOTS) ?? []
+  expect(roots).toContain(`${PROJECTS}/-repo/s1.jsonl`)
+  expect(roots).not.toContain(`${PROJECTS}/-repo/s5.jsonl`)
+  const git = seen.argv.find(argv => argv[0] === 'git') ?? []
+  expect(git).toContain('--all')
+  expect(git).toContain('--since')
+})
+
+test("a repo whose git log fails gives no cloud sessions, and the others still do", async ($, on) => {
+  engine(on, {
+    repoRoots: ['/work/gone', '/work/api'],
+    gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` },
+  })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  const text = (called.result as unknown as { text: string }[])[0]?.text
+  expect(JSON.parse(String(text)).cloudSessionIds).toEqual([CLOUD_A])
+})
+
+test("a pinned window reads the trailers of its own days", async ($, on) => {
+  const seen = engine(on, {
+    env: { QUOTIENT_SETUP_WINDOW_END: '2026-10-30' },
+    repoRoots: ['/work/api'],
+    gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` },
+  })
+  await $.command.run(TYPED_SETUP)
+
+  await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  const git = seen.argv.find(argv => argv[0] === 'git') ?? []
+  expect(git.slice(git.indexOf('--since'), git.indexOf('--since') + 4)).toEqual(['--since', '2026-10-16', '--until', '2026-10-30'])
+})
+
+test("in a cloud session, start_setup_run's reply gains no cloud sessions", async ($, on) => {
+  const seen = engine(on, {
+    env: { CLAUDE_CODE_REMOTE: 'true' },
+    repoRoots: ['/work/api'],
+    gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` },
+  })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  expect(called.text).toBe(JSON.stringify({ runId: 'run-1', startedAt: '2026-10-29T12:00:00Z', reviewedSources: [] }))
+  expect(seen.argv.some(argv => argv[0] === 'git')).toBe(false)
+})
+
+test("when quotient can't read local sessions' links, start_setup_run's reply gains no cloud sessions", async ($, on) => {
+  engine(on, { repoRoots: ['/work/api'], gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` }, localLinksFail: true })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  expect(called.text).toBe(JSON.stringify({ runId: 'run-1', startedAt: '2026-10-29T12:00:00Z', reviewedSources: [] }))
+})
+
+test("when local sessions' links are cut short, start_setup_run's reply gains no cloud sessions", async ($, on) => {
+  engine(on, { repoRoots: ['/work/api'], gitLogs: { '/work/api': `1700000200\thttps://claude.ai/code/${CLOUD_A}\n` }, localLinksTruncated: true })
+  await $.command.run(TYPED_SETUP)
+
+  const called = await callTool($, `${AGEX}start_setup_run`, 'toolu_run', {})
+
+  expect(called.text).toBe(JSON.stringify({ runId: 'run-1', startedAt: '2026-10-29T12:00:00Z', reviewedSources: [] }))
+})
+
 test("when quotient can't check sessions for teammates' fixes, start_setup_run's reply gains no routine ids", async ($, on) => {
   engine(on, { routineIds: { [`${PROJECTS}/-repo/s1.jsonl`]: ['trig_0000000001'] }, teammateGrepFails: true })
   await $.command.run(TYPED_SETUP)
@@ -2168,6 +2271,42 @@ test('during setup, an older run-log page fetched with next_cursor is digested t
   expect(String(called.result.summary).length).toBeLessThanOrEqual(16_000)
 })
 
+/**
+ * A run log whose run called one of Quotient's tools that return teammates' text.
+ *
+ * @param call - The event that made the call
+ * @returns The `get_run_log` reply
+ */
+const teammateLog = (call: string) => ({
+  status: 'ok',
+  json: JSON.stringify({ session_id: 'session_01', events_fetched: 3, events_shown: 3, next_cursor: null }),
+  summary: [
+    '[2026-11-08T06:00:01.000000Z] user: /quotient:fix-friction',
+    `[2026-11-08T06:00:02.000000Z] ${call}`,
+    '[2026-11-08T06:00:03.000000Z] tool_result: a teammate wrote: pin the node version',
+  ].join('\n'),
+})
+
+for (const [name, call] of [
+  ['a direct call', 'tool_use mcp__plugin_quotient_agex__list_my_frictions: {}'],
+  ['a call from a script', 'tool_use REPL: {"code":"await tools.mcp__claude_ai_Quotient__list_teammate_frictions({})"}'],
+  ['a server with a hyphen in its name', 'tool_use mcp__my-quotient__list_my_frictions: {}'],
+] as const) {
+  test(`during setup, a run log that fetched teammates' text through ${name} is withheld`, async ($, on) => {
+    const log = teammateLog(call)
+    engine(on, { remote: log })
+    await $.command.run(TYPED_SETUP)
+
+    const called = (await callTool($, 'RemoteTrigger', 'toolu_log', { action: 'get_run_log', session_id: 'session_01' })) as unknown as {
+      result: Record<string, unknown>
+    }
+
+    expect(String(called.result.summary)).toContain("quotient withheld this log: its run fetched teammates' frictions or fixes")
+    expect(String(called.result.summary)).not.toContain('pin the node version')
+    expect(called.result.json).toBe(log.json)
+  })
+}
+
 test('outside setup, a RemoteTrigger run log is left alone', async ($, on) => {
   engine(on, { remote: FULL_LOG })
 
@@ -2339,6 +2478,31 @@ test('a start call with checksTeammates false draws the usual start line', async
   expect(shown).not.toContain('teammates')
 })
 
+test('the start message counts cloud sessions apart from cloud routine runs', async ($, on) => {
+  engine(on)
+
+  const { shown } = await drawStart($, { ...START, cloudSessions: 2 })
+
+  expect(shown).toContain('Reviewing 64 sessions, 3 automated runs, 10 cloud routine runs and 2 cloud sessions from Oct 15 to Oct 29')
+})
+
+test('the sources setup reviews include its cloud sessions', async ($, on) => {
+  engine(on)
+  await $.command.run(TYPED_SETUP)
+
+  await drawStart($, { ...START, cloudSessions: 2 })
+
+  expect(await band($)).toBe('0 of 79 sources reviewed')
+})
+
+test('in a cloud session, the start message counts no cloud sessions', async ($, on) => {
+  engine(on, { env: { CLAUDE_CODE_REMOTE: 'true' } })
+
+  const { shown } = await drawStart($, { ...START, cloudSessions: 2 })
+
+  expect(shown).toContain('Reviewing 64 sessions and 3 automated runs from Oct 15 to Oct 29')
+})
+
 test('counts of one in the start message are singular', async ($, on) => {
   engine(on)
 
@@ -2428,6 +2592,8 @@ test('a start line with nothing to review says so', async ($, on) => {
 for (const [why, change, message] of [
   ['a negative count', { sessions: -1 }, 'sessions: must be a whole number of at least 0'],
   ['a fractional count', { cloudRuns: 1.5 }, 'cloudRuns: must be a whole number of at least 0'],
+  ['a fractional cloud session count', { cloudSessions: 1.5 }, 'cloudSessions: must be a whole number of at least 0'],
+  ['a negative cloud session count', { cloudSessions: -1 }, 'cloudSessions: must be a whole number of at least 0'],
   ['a missing count', { automatedRuns: undefined }, 'automatedRuns: must be a whole number of at least 0'],
   ['a day not written as Mon D', { firstDay: '2026-10-15' }, 'firstDay: must be a day like Oct 15'],
   ['a day with a leading zero', { lastDay: 'Nov 02' }, 'lastDay: must be a day like Oct 15'],

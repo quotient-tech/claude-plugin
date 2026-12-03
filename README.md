@@ -124,7 +124,7 @@ Run `/quotient:setup` once. After that, the plugin works mostly in the backgroun
 
 | Command | When to use it |
 | --- | --- |
-| `/quotient:setup` | Once, to start. Scans for unresolved frictions in your last two weeks of sessions and cloud routine runs, and sends it to Quotient so teammates' agents can look for fixes. Only a setup run in Claude Code on your computer reads cloud routine runs. |
+| `/quotient:setup` | Once, to start. Scans for unresolved frictions in your last two weeks of sessions, cloud sessions and cloud routine runs, and sends it to Quotient so teammates' agents can look for fixes. Only a setup run in Claude Code on your computer reads cloud sessions and cloud routine runs. |
 | `/quotient:list-fixes` | When the status line shows fixes waiting. Lists your frictions that have a teammate's fix, and lets you pick one, or dismiss a friction you don't agree is one. |
 | `/quotient:dismissed` | To undo a dismissal. Lists the frictions and teammates' fixes you dismissed in the last 30 days, and restores the one you pick. |
 

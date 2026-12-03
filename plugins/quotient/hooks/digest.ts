@@ -292,13 +292,14 @@ function eventChars(kind: string): number {
 
 /**
  * Tells how a run-log event is kept when its digest runs over budget:
- * errors, the operator's prompts and the run's result always stay.
+ * errors, the operator's prompts, the run's result and its cloud
+ * environment's lines above info level, such as a failed clone, always stay.
  *
  * @param kind - The event's kind, such as `tool_result ERROR` or `tool_use Bash`
  * @returns Its tier
  */
 function eventTier(kind: string): Tier {
-  if (/ERROR/.test(kind) || kind === 'user' || kind === 'result') return 'keep'
+  if (/ERROR/.test(kind) || kind === 'user' || kind === 'result' || /^env\[(?!info\])/.test(kind)) return 'keep'
   return kind.startsWith('tool_use') || kind.startsWith('tool_result') ? 'call' : 'text'
 }
 

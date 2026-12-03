@@ -27,6 +27,10 @@ export const QUOTIENT_PREFIXES = ['mcp__plugin_quotient_agex__', 'mcp__claude_ai
 // only mentions these tools has its quotes escaped inside a string, so it
 // doesn't match.
 export const TEAMMATE_TOOL_USE = '"name":"mcp__[^"]*__list_(my|teammate)_frictions"'
+// A cloud run log's mention of the same tools. A run log shows a call as
+// plain text, a script can make the call too, and a server can have any name,
+// so any mention counts.
+export const TEAMMATE_TOOL_IN_LOG = /list_(my|teammate)_frictions/i
 // Folders and files in a repo that hold credentials rather than evidence,
 // matched ignoring case.
 const SECRET_FOLDERS = ['.ssh', '.aws', '.gnupg', '.git', '.docker']

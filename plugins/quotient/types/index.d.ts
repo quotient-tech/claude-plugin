@@ -149,6 +149,8 @@ export type SetupStart = {
   sessions: number
   automatedRuns: number
   cloudRuns: number
+  /** The operator's past cloud sessions setup reviews. */
+  cloudSessions: number
   firstDay: string
   lastDay: string
   /** Whether setup also checks the operator's setup for fixes to teammates' frictions. */
