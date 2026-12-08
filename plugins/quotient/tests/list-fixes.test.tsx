@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { groupFrictions, recentStart } from '../hooks/list-fixes'
 import type { FrictionRow } from '../types'
 import { denial } from './fixtures/denial'
 import { runTool } from './fixtures/run-tool'
@@ -107,6 +108,10 @@ const SERVER = 'plugin:quotient:agex'
 const TRIAL_END = new Date(2026, 11, 5, 9, 0).toISOString()
 const FOUR_DAYS_BEFORE_TRIAL_END = new Date(2026, 11, 1, 12, 0).getTime()
 const CONNECTOR = 'claude.ai Quotient'
+// Midday on October 30 in UTC, so Recent holds October 28 to 30.
+const OCT_30 = Date.parse('2026-10-30T12:00:00Z')
+// Five blockers found before Recent's days, in the order Quotient ranks them.
+const BLOCKERS = ['b-1', 'b-2', 'b-3', 'b-4', 'b-5'].map(id => row(id, { identified: '2026-10-01', impact: 'BLOCKED' }))
 
 /**
  * Builds one page of `list_my_frictions` with `format: "rows"`, as its text.
@@ -132,7 +137,7 @@ type Connect = { isConnected: true; server: string } | { isConnected: false; rea
  * @param opts.callFails - Whether the tool call rejects
  * @param opts.callDenied - The reason Claude Code denies the pane's call with
  * @param opts.newFixes - How many frictions the fix-status part's json read finds
- * @returns What the plugin connected, called, opened, closed, logged to the
+ * @returns The mock clock, and what the plugin connected, called, opened, closed, logged to the
  *   transcript and to the debug log, ran and showed on the status line, how
  *   many json reads the fix-status part made, and how many thank-you checks
  */
@@ -150,6 +155,10 @@ function engine(
   } = {},
 ) {
   const seen = {
+    // Every test gets the mock clock, since listing the rows reads the time.
+    // It starts at the epoch, so every row counts as found recently unless a
+    // test moves it.
+    clock: mock.clock(on),
     connected: [] as string[],
     calls: [] as { server: string; tool: string; args: Record<string, unknown> }[],
     opened: [] as Record<string, unknown>[],
@@ -290,11 +299,10 @@ async function drawPane($: Api, bodyColumns = 80) {
 }
 
 test('the command opens the Quotient pane with focus, says so, and runs no skill', async ($, on) => {
-  const clock = mock.clock(on)
   const seen = engine(on)
 
   const ran = await $.command.run(TYPED)
-  await clock.settle()
+  await seen.clock.settle()
 
   expect(ran.text).toBe(OPENED)
   // One connect for the pane; the rest were the fix-status part's and the
@@ -309,22 +317,20 @@ test('the command opens the Quotient pane with focus, says so, and runs no skill
 })
 
 test('once the pane has opened, the fix-status part reads its count again', async ($, on) => {
-  const clock = mock.clock(on)
   const seen = engine(on, { newFixes: 2 })
 
   await $.command.run(TYPED)
-  await clock.settle()
+  await seen.clock.settle()
 
   expect(seen.fixReads).toBe(1)
   expect(seen.status).toEqual(['2 frictions to fix · run /list-fixes'])
 })
 
 test("when the pane's read rejects, nothing was seen, so the fix-status part waits for its next refresh", async ($, on) => {
-  const clock = mock.clock(on)
   const seen = engine(on, { callFails: true, newFixes: 2 })
 
   await $.command.run(TYPED)
-  await clock.settle()
+  await seen.clock.settle()
 
   expect(seen.fixReads).toBe(0)
 })
@@ -336,7 +342,7 @@ test('the pane reads every page of the frictions before it opens', async ($, on)
   const { shown } = await drawPane($)
 
   expect(seen.calls.map(call => call.args)).toEqual([{ format: 'rows' }, { format: 'rows', cursor: 'c-2' }])
-  expect(shown).toContain(`FIXES READY · ${LISTED.length}`)
+  expect(shown).toContain(`▾ RECENT ${LISTED.length}`)
 })
 
 test("in a cloud session, where the plugin's server isn't listed, the pane reads through the Quotient connector", async ($, on) => {
@@ -358,7 +364,13 @@ test('running the command again while the pane is open focuses it and shows fres
 
   expect(seen.opened).toHaveLength(2)
   expect(seen.opened[1]).toMatchObject({ id: 'frictions', focus: true })
-  expect((await ui.findAll({ type: 'Button' })).map(one => one.key)).toEqual(['fr-9'])
+  expect((await ui.findAll({ type: 'Button' })).map(one => one.key)).toEqual([
+    'section:Recent',
+    'fr-9',
+    'section:Blockers',
+    'section:Slowdowns',
+    'section:Other',
+  ])
   await ui.unmount()
 })
 
@@ -450,17 +462,20 @@ test('the list shows the header, the count, each row, the note and the key hints
 
   expectInOrder(shown, [
     'Quotient',
-    'FIXES READY · 2',
+    '▾ RECENT 2',
+    '▾ BLOCKERS 0',
+    '▾ SLOWDOWNS 0',
+    '▾ OTHER 0',
     'Only frictions with a teammate fix left to apply are listed.',
-    '↑↓ move · Enter open · Esc close',
+    '↑↓ move · Enter open, expand or collapse · Esc close',
   ])
-  expect(buttons.map(button => button.key)).toEqual(['fr-1', 'fr-2'])
+  expect(buttons.map(button => button.key)).toEqual(['section:Recent', 'fr-1', 'fr-2', 'section:Blockers', 'section:Slowdowns', 'section:Other'])
   expect(shown).toContain('1 of 3 done')
 })
 
 test("for a company on a trial, the header says how many days it has left, dimmed, in every view", async ($, on) => {
-  await mock.clock(on).advance(FOUR_DAYS_BEFORE_TRIAL_END)
-  engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: TRIAL_END })] })
+  const { clock } = engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: TRIAL_END })] })
+  await clock.advance(FOUR_DAYS_BEFORE_TRIAL_END)
   await $.command.run(TYPED)
 
   const { ui, shown } = await drawPane($)
@@ -470,7 +485,7 @@ test("for a company on a trial, the header says how many days it has left, dimme
   const details = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
   await ui.unmount()
 
-  expectInOrder(shown, ['Quotient', '4 days left in trial', 'FIXES READY · 2'])
+  expectInOrder(shown, ['Quotient', '4 days left in trial', '▾ RECENT 0'])
   expect(label?.props.dimColor).toBe(true)
   // A row, so the label sits beside the title rather than on a line of its own.
   expect(header?.props.flexDirection).toBe('row')
@@ -478,8 +493,8 @@ test("for a company on a trial, the header says how many days it has left, dimme
 })
 
 test('for a company not on a trial, the header shows only the title', async ($, on) => {
-  await mock.clock(on).advance(FOUR_DAYS_BEFORE_TRIAL_END)
-  engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: null })] })
+  const { clock } = engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: null })] })
+  await clock.advance(FOUR_DAYS_BEFORE_TRIAL_END)
   await $.command.run(TYPED)
 
   const { ui, shown } = await drawPane($)
@@ -490,8 +505,8 @@ test('for a company not on a trial, the header shows only the title', async ($, 
 })
 
 test('from a Quotient that sends no trial end, the header shows only the title', async ($, on) => {
-  await mock.clock(on).advance(FOUR_DAYS_BEFORE_TRIAL_END)
-  engine(on, { replies: [page(ROWS)] })
+  const { clock } = engine(on, { replies: [page(ROWS)] })
+  await clock.advance(FOUR_DAYS_BEFORE_TRIAL_END)
   await $.command.run(TYPED)
 
   const { ui, shown } = await drawPane($)
@@ -502,8 +517,8 @@ test('from a Quotient that sends no trial end, the header shows only the title',
 })
 
 test('a pane too narrow for the title and the days left shows only the title', async ($, on) => {
-  await mock.clock(on).advance(FOUR_DAYS_BEFORE_TRIAL_END)
-  engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: TRIAL_END })] })
+  const { clock } = engine(on, { replies: [JSON.stringify({ frictions: ROWS, nextCursor: null, trialEndsAt: TRIAL_END })] })
+  await clock.advance(FOUR_DAYS_BEFORE_TRIAL_END)
   await $.command.run(TYPED)
 
   const { ui, shown } = await drawPane($, 24)
@@ -563,7 +578,14 @@ test('the desktop app draws the same rows', async ($, on) => {
   const buttons = await ui.findAll({ type: 'Button' })
   await ui.unmount()
 
-  expect(buttons.map(button => button.text)).toEqual([LONG_TITLE, 'Title of fr-2'])
+  expect(buttons.map(button => button.text.trimEnd())).toEqual([
+    '▾ RECENT 2',
+    LONG_TITLE,
+    'Title of fr-2',
+    '▾ BLOCKERS 0',
+    '▾ SLOWDOWNS 0',
+    '▾ OTHER 0',
+  ])
 })
 
 test('a friction with fixes to use opens details that lead with the friction, then numbered fixes', async ($, on) => {
@@ -660,6 +682,8 @@ test("the details name a friction's impact category by its label, and show older
   const shown = new Map<string, string>()
   for (const { id } of [...categorized, row('fr-legacy')]) {
     const { ui } = await drawPane($)
+    // All seven count as recent, and Recent shows its first few until asked.
+    await press(ui, 'more:Recent')
     await press(ui, id)
     shown.set(id, (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n'))
     await ui.unmount()
@@ -727,7 +751,7 @@ test('using a fix keeps the pane open without focus, outlines the row and starts
   expect(seen.opened.at(-1)?.focus).toBeUndefined()
   expect(seen.logged).toEqual(['Using a teammate\'s fix for "Title of fr-2"'])
   expect(seen.commands).toEqual([{ command: FIX, args: 'fr-2 s-2c' }])
-  expect(shown).toContain('FIXES READY · 2')
+  expect(shown).toContain('▾ RECENT 2')
   expect(shown).toContain('working on 1 in the main thread')
   expect(shown).not.toContain('Esc close')
   expect(outlined?.props.borderStyle).toBe('round')
@@ -752,7 +776,7 @@ test('dismissing a friction from its details asks first, dismisses it in Quotien
   expect(seen.logged.at(-1)).toBe(
     'Dismissed "Title of fr-2". Teammates\' agents will stop looking for fixes. Run /quotient:dismissed to restore it.',
   )
-  expect(shown).toContain('FIXES READY · 1')
+  expect(shown).toContain('▾ RECENT 1')
   expect(shown).not.toContain('Title of fr-2')
   expect(seen.commands).toEqual([])
 })
@@ -769,7 +793,7 @@ test('Back to list in the details shows the list again and dismisses nothing', a
   const shown = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
   await ui.unmount()
 
-  expect(shown).toContain('FIXES READY · 2')
+  expect(shown).toContain('▾ RECENT 2')
   expect(seen.dismissed).toEqual([])
   expect(seen.commands).toEqual([])
 })
@@ -839,3 +863,167 @@ for (const { name, reply, says } of FAILED_DISMISSALS) {
     expect(seen.logged.join('\n')).not.toContain('frictionId')
   })
 }
+
+test('Recent starts two days before today, counted in UTC', () => {
+  expect(recentStart(Date.parse('2026-10-30T00:30:00Z'))).toBe('2026-10-28')
+  expect(recentStart(Date.parse('2026-10-30T23:59:00Z'))).toBe('2026-10-28')
+  expect(recentStart(Date.parse('2026-03-01T12:00:00Z'))).toBe('2026-02-27')
+})
+
+test('each friction goes in one section: recent ones newest first, the rest by impact in the order given', () => {
+  const list = [
+    row('new-cost', { identified: '2026-10-30', impact: 'COST' }),
+    row('old-time', { identified: '2026-10-01', impact: 'TIME' }),
+    row('new-blocked', { identified: '2026-10-28', impact: 'BLOCKED' }),
+    row('old-legacy', { identified: '2026-10-01', impact: 'About ten minutes per worktree' }),
+    row('new-time', { identified: '2026-10-30', impact: 'TIME' }),
+    row('old-blocked', { identified: '2026-10-27', impact: 'BLOCKED' }),
+    row('old-attention', { identified: '2026-10-01', impact: 'OPERATOR_ATTENTION' }),
+    row('old-safety', { identified: '2026-10-01', impact: 'SAFETY' }),
+  ]
+
+  const sections = groupFrictions(list, '2026-10-28')
+
+  expect(sections.map(section => [section.name, section.rows.map(one => one.id)])).toEqual([
+    ['Recent', ['new-cost', 'new-time', 'new-blocked']],
+    ['Blockers', ['old-blocked']],
+    ['Slowdowns', ['old-time', 'old-attention']],
+    ['Other', ['old-legacy', 'old-safety']],
+  ])
+})
+
+test('before the command sets the first day Recent holds, nothing counts as recent', () => {
+  const sections = groupFrictions([row('old-blocked', { identified: '2026-10-01', impact: 'BLOCKED' })], '')
+
+  expect(sections.map(section => [section.name, section.rows.map(one => one.id)])).toEqual([
+    ['Recent', []],
+    ['Blockers', ['old-blocked']],
+    ['Slowdowns', []],
+    ['Other', []],
+  ])
+})
+
+test('each section shows its first three frictions and a row to show the rest, and an empty one says so', async ($, on) => {
+  const { clock } = engine(on, { replies: [page(BLOCKERS)] })
+  await clock.advance(OCT_30)
+  await $.command.run(TYPED)
+
+  const { ui, shown } = await drawPane($)
+  const keys = (await ui.findAll({ type: 'Button' })).map(button => button.key)
+  await press(ui, 'more:Blockers')
+  const expanded = (await ui.findAll({ type: 'Button' })).map(button => button.key)
+  await ui.unmount()
+
+  expectInOrder(shown, [
+    '▾ RECENT 0',
+    'Nothing here.',
+    '▾ BLOCKERS 5',
+    'Show 2 more',
+    '▾ SLOWDOWNS 0',
+    'Nothing here.',
+    '▾ OTHER 0',
+    'Nothing here.',
+  ])
+  expect(keys).toEqual(['section:Recent', 'section:Blockers', 'b-1', 'b-2', 'b-3', 'more:Blockers', 'section:Slowdowns', 'section:Other'])
+  expect(expanded).toEqual(['section:Recent', 'section:Blockers', 'b-1', 'b-2', 'b-3', 'b-4', 'b-5', 'section:Slowdowns', 'section:Other'])
+})
+
+test("pressing a section's header collapses it, and pressing it again expands it", async ($, on) => {
+  const { clock } = engine(on, { replies: [page(BLOCKERS)] })
+  await clock.advance(OCT_30)
+  await $.command.run(TYPED)
+
+  const { ui } = await drawPane($)
+  await press(ui, 'section:Blockers')
+  const collapsed = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+  const collapsedKeys = (await ui.findAll({ type: 'Button' })).map(button => button.key)
+  await press(ui, 'section:Blockers')
+  const reopenedKeys = (await ui.findAll({ type: 'Button' })).map(button => button.key)
+  await ui.unmount()
+
+  expect(collapsed).toContain('▸ BLOCKERS 5')
+  expect(collapsed).not.toContain('Show 2 more')
+  expect(collapsedKeys).toEqual(['section:Recent', 'section:Blockers', 'section:Slowdowns', 'section:Other'])
+  expect(reopenedKeys).toContain('b-1')
+  expect(reopenedKeys).toContain('more:Blockers')
+})
+
+test('each row says why it sits in its section, or how many fixes are done once one is applied', async ($, on) => {
+  const list = [
+    row('recent', { identified: '2026-10-29', impact: 'COST' }),
+    row('blocker', { identified: '2026-10-01', impact: 'BLOCKED' }),
+    row('slowdown', { identified: '2026-10-01', impact: 'TIME' }),
+    row('safety', { identified: '2026-10-01', impact: 'SAFETY' }),
+    row('legacy', { identified: '2026-10-01' }),
+    row('started', {
+      identified: '2026-10-01',
+      impact: 'QUALITY',
+      status: '1 of 2 done',
+      solutions: [
+        { id: 's-a', description: 'First fix', found: '2026-10-20', isImplemented: true },
+        { id: 's-b', description: 'Second fix', found: '2026-10-21', isImplemented: false },
+      ],
+    }),
+  ]
+  const { clock } = engine(on, { replies: [page(list)] })
+  await clock.advance(OCT_30)
+  await $.command.run(TYPED)
+
+  const { ui } = await drawPane($)
+  const labels = new Map<string, string>()
+  for (const { id } of list) {
+    const box = await ui.find({ type: 'Box', key: `row:${id}` })
+    labels.set(id, box?.text.replace(`Title of ${id}`, '').replace('▲', '').trim() ?? '')
+  }
+  const day = await ui.find({ type: 'Text', text: 'Oct 29' })
+  const done = await ui.find({ type: 'Text', text: '1 of 2 done' })
+  await ui.unmount()
+
+  expect(Object.fromEntries(labels)).toEqual({
+    recent: 'Oct 29',
+    blocker: '',
+    slowdown: 'Time lost',
+    safety: 'Safety & privacy',
+    legacy: '',
+    started: '1 of 2 done',
+  })
+  expect(day?.props.dimColor).toBe(true)
+  expect(done?.props.color).toBe('success')
+})
+
+test('a section showing every friction still does after a friction is opened and the list is shown again', async ($, on) => {
+  const { clock } = engine(on, { replies: [page(BLOCKERS)] })
+  await clock.advance(OCT_30)
+  await $.command.run(TYPED)
+
+  const { ui } = await drawPane($)
+  await press(ui, 'more:Blockers')
+  await press(ui, 'b-5')
+  // Going back to the list ends by scrolling to the row, which the test kit
+  // doesn't hand to a test's hooks.
+  await expect(ui.press({ key: 'back' })).rejects.toThrow(/no implementation for ui\.scroll/)
+  const keys = (await ui.findAll({ type: 'Button' })).map(button => button.key)
+  await ui.unmount()
+
+  expect(keys).toContain('b-5')
+  expect(keys).not.toContain('more:Blockers')
+})
+
+test('listing the rows again starts every section expanded with its first three', async ($, on) => {
+  const { clock } = engine(on, { replies: [page(BLOCKERS)] })
+  await clock.advance(OCT_30)
+  await $.command.run(TYPED)
+  const { ui } = await drawPane($)
+  await press(ui, 'more:Blockers')
+  await press(ui, 'section:Recent')
+  await ui.unmount()
+
+  await $.command.run(TYPED)
+  const again = await drawPane($)
+  const keys = (await again.ui.findAll({ type: 'Button' })).map(button => button.key)
+  await again.ui.unmount()
+
+  expect(again.shown).toContain('▾ RECENT 0')
+  expect(keys).toContain('more:Blockers')
+  expect(keys).not.toContain('b-4')
+})
