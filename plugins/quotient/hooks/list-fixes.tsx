@@ -1,5 +1,5 @@
 // /quotient:list-fixes as a pane beside the transcript: the operator's
-// frictions that have a teammate's fix, in a list they can read, open for
+// frictions that have a teammate's fix, in sections they can read, open for
 // details, pick a fix from to start /quotient:fix-friction in the main
 // thread, or dismiss when they don't agree it's a friction. Anything that
 // stops the pane from opening hands the command to the list-fixes skill,
@@ -7,19 +7,29 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
-import type { FixInProgress, FrictionRow, FrictionView, SolutionRow, TeammateTextMode } from '../types'
+import type { FixInProgress, FrictionRow, FrictionView, SectionsShown, SolutionRow, TeammateTextMode } from '../types'
 import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, trialLabel } from './state'
 import { DENIED_HELP, plural, SUPPORT } from './text'
-import { impactLabel } from './impact'
+import { IMPACT_LABELS, impactLabel } from './impact'
 
 // The elements the drawings use, which the terminal and the desktop app share.
 type Els = Pick<Elements['terminal'] | Elements['desktop'], 'Box' | 'Text' | 'Button'>
+
+type Section = { name: string; rows: FrictionRow[] }
+
+// One focusable line or block of the list, top to bottom. An expanded
+// section with no frictions draws a line under its header saying so.
+type Item =
+  | { kind: 'header'; section: Section; isCollapsed: boolean; isEmpty: boolean }
+  | { kind: 'row'; row: FrictionRow; label: string | null }
+  | { kind: 'more'; section: Section; count: number }
 
 const COMMAND = 'quotient:list-fixes'
 const FIX_COMMAND = 'quotient:fix-friction'
 const PANE = 'frictions'
 const TITLE = 'Quotient'
-const MAX_ROWS_OPEN = 10
+// The most body lines the list asks for inline; a longer list scrolls.
+const MAX_LIST_LINES = 20
 // Asks for the widest dock; Claude Code caps a docked pane at 45% of the
 // terminal, and an inline pane takes the full width anyway.
 const DOCK_COLUMNS = 200
@@ -28,9 +38,25 @@ const STATUS_GAP = 2
 const FIX_NUMBER_WIDTH = 4
 // The most rows the details ask for inline; the layout may spare fewer.
 const MAX_DETAIL_ROWS = 40
-// The lines above the first row in the list: the header band, a blank line
-// and the label.
-const LIST_TOP_LINES = 3
+// The lines above the first section: the header band.
+const LIST_TOP_LINES = 1
+// A section header's lines: a blank line, then its name. An empty section
+// adds a line saying so.
+const SECTION_HEADER_LINES = 2
+// How many frictions a section shows until the operator asks for the rest.
+const SECTION_SIZE = 3
+// Recent holds what was found today or on the days before it, up to this many
+// days in all, counted in UTC as `identified` is.
+const RECENT_DAYS = 3
+const DAY_MS = 24 * 60 * 60 * 1000
+// The sections, top to bottom. A friction found recently goes under Recent
+// whatever its impact. Other takes every impact the sections above it don't
+// name, including the freeform text older plugin versions sent.
+const RECENT = 'Recent'
+const BLOCKERS = 'Blockers'
+const SLOWDOWNS = 'Slowdowns'
+const OTHER = 'Other'
+const SLOWDOWN_IMPACTS = ['TIME', 'OPERATOR_ATTENTION']
 // The details' lines besides the title, the meta line, the description and
 // the fixes: the band and a blank line, the label, the found date and a blank
 // line, a blank line and the fixes' label, a blank line, the rule and the two
@@ -47,8 +73,9 @@ const TRIAL_ENDED_TEXT = "Your company's Quotient trial has ended. Run any /quot
 const DENIED = `The Quotient pane couldn't read your frictions because Claude Code denied its call to Quotient. Why: ${DENIED_HELP}`
 const CLOSED = 'Closed. Your fixes will be here when you come back.'
 const NOTE = 'Only frictions with a teammate fix left to apply are listed.'
+const EMPTY_SECTION = 'Nothing here.'
 const EMPTY = 'All teammate fixes applied. New ones will show up in the status line.'
-const LIST_HINTS = '↑↓ move · Enter open · Esc close'
+const LIST_HINTS = '↑↓ move · Enter open, expand or collapse · Esc close'
 const EMPTY_HINTS = 'Esc close'
 const WORKING_HINTS = 'working on 1 in the main thread'
 const DETAIL_HINTS = '↑↓ choose · Enter select · Esc back'
@@ -63,6 +90,11 @@ const KEEP = 'Keep it'
 // too, with the same keys and tags.
 const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-5' })
 const view = atom({ plugin: 'quotient', key: 'view' } as const, null as FrictionView)
+// Reset each time the command lists the rows, so every section starts
+// expanded with its first few frictions.
+const sectionsShown = atom({ plugin: 'quotient', key: 'listSections' } as const, { collapsed: [], expanded: [] } as SectionsShown, {
+  shape: 'sections-1',
+})
 const working = atom({ plugin: 'quotient', key: 'working' } as const, null as FixInProgress)
 // Shared with teammate-text.ts and guard.ts: a fix picked here shows its
 // teammate's text to fix-friction, the only flow that applies it.
@@ -71,8 +103,11 @@ const textMode = atom({ plugin: 'quotient', key: 'teammateTextMode' } as const, 
 // the rows, so a pane left open past midnight shows yesterday's count until
 // the command runs again; null when there's no trial.
 const trial = atom({ plugin: 'quotient', key: 'trialLabel' } as const, null as string | null)
+// The first day Recent holds, as `YYYY-MM-DD` in UTC, counted when the
+// command last read the rows, like the trial's days left.
+const recentSince = atom({ plugin: 'quotient', key: 'recentSince' } as const, '')
 
-// The row holding the focus ring, as the last ui.focus left it, and the
+// The element holding the focus ring, as the last ui.focus left it, and the
 // pane's scroll offset and width, as last drawn. Nothing is drawn from them,
 // so a reload losing them costs one arrow press.
 let focusedId: string | undefined
@@ -157,25 +192,163 @@ function lines(text: string, width: number): number {
 
 /**
  * The width a row's title wraps in: what's left beside the symbol and the
- * status.
+ * label.
  *
- * @param row - The friction
+ * @param label - The row's label
  * @param columns - The pane's body width
  * @returns The columns for the title
  */
-function titleWidth(row: FrictionRow, columns: number): number {
-  return Math.max(8, columns - SYMBOL_WIDTH - STATUS_GAP - row.status.length)
+function titleWidth(label: string | null, columns: number): number {
+  return Math.max(8, columns - SYMBOL_WIDTH - (label === null ? 0 : STATUS_GAP + label.length))
 }
 
 /**
- * The body rows the list wants: a screenful of rows at most, plus the header
- * and the label.
+ * The spaces that carry a Button's text out to the row's end, so the focus,
+ * which inverts only what the Button draws, marks the whole row.
  *
- * @param count - How many frictions it lists
+ * @param drawn - How many columns the Button's text takes
+ * @param columns - The row's width
+ * @returns The padding, empty when the text already fills the row
+ */
+function fillRow(drawn: number, columns: number): string {
+  return ' '.repeat(Math.max(0, columns - drawn))
+}
+
+/**
+ * Finds the first day Recent holds: today or the days before it, up to
+ * RECENT_DAYS days in all.
+ *
+ * @param now - The time to count back from, in milliseconds
+ * @returns The day, as `YYYY-MM-DD` in UTC
+ */
+export function recentStart(now: number): string {
+  return new Date(now - (RECENT_DAYS - 1) * DAY_MS).toISOString().slice(0, 10)
+}
+
+/**
+ * Puts each friction in one section: Recent for those found on or after a
+ * day, newest first, and the rest by impact. Every section keeps the order
+ * the rows came in otherwise, which is Quotient's priority order.
+ *
+ * @param list - The frictions, in priority order
+ * @param since - The first day Recent holds, as `YYYY-MM-DD`, or empty
+ *   when the command hasn't set it, as in a pane drawn again after a reload,
+ *   which puts nothing in Recent
+ * @returns Recent, Blockers, Slowdowns and Other, in that order, empty or not
+ */
+export function groupFrictions(list: FrictionRow[], since: string): Section[] {
+  const isRecent = (row: FrictionRow) => since !== '' && row.identified >= since
+  const recent = list.filter(isRecent).sort((a, b) => b.identified.localeCompare(a.identified))
+  const older = list.filter(row => !isRecent(row))
+  const blockers = older.filter(row => row.impact === 'BLOCKED')
+  const slowdowns = older.filter(row => SLOWDOWN_IMPACTS.includes(row.impact))
+  return [
+    { name: RECENT, rows: recent },
+    { name: BLOCKERS, rows: blockers },
+    { name: SLOWDOWNS, rows: slowdowns },
+    { name: OTHER, rows: older.filter(row => !blockers.includes(row) && !slowdowns.includes(row)) },
+  ]
+}
+
+/**
+ * Says what a row shows on its right. A friction with a fix applied shows
+ * how many are done. Otherwise Recent shows the day it was found, Blockers
+ * nothing, since the header says it, and the rest its impact's label.
+ *
+ * @param row - The friction
+ * @param section - The name of the section it's in
+ * @returns The label, or null for none
+ */
+function rowLabel(row: FrictionRow, section: string): string | null {
+  if (hasAppliedFix(row)) return row.status
+  if (section === RECENT) {
+    return new Date(`${row.identified}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  }
+  if (section === BLOCKERS) return null
+  return IMPACT_LABELS.get(row.impact) ?? null
+}
+
+/**
+ * Tells whether the operator has applied one of a friction's teammate fixes.
+ *
+ * @param row - The friction
+ * @returns Whether any of its fixes is implemented
+ */
+function hasAppliedFix(row: FrictionRow): boolean {
+  return row.solutions.some(solution => solution.isImplemented)
+}
+
+/**
+ * Lays out the list from the stored rows as the pane draws it: each
+ * section's header, then, unless it's collapsed, its first frictions and a
+ * row to show the rest.
+ *
+ * @param $ - The engine
+ * @returns The list's items, top to bottom
+ */
+async function drawnItems($: EngineInterface): Promise<Item[]> {
+  const shown = await read($, sectionsShown)
+  return groupFrictions(await read($, rows), await read($, recentSince)).flatMap((section): Item[] => {
+    const isCollapsed = shown.collapsed.includes(section.name)
+    const header: Item = { kind: 'header', section, isCollapsed, isEmpty: !isCollapsed && section.rows.length === 0 }
+    if (isCollapsed) return [header]
+    const visible = shown.expanded.includes(section.name) ? section.rows : section.rows.slice(0, SECTION_SIZE)
+    const hidden = section.rows.length - visible.length
+    return [
+      header,
+      ...visible.map((row): Item => ({ kind: 'row', row, label: rowLabel(row, section.name) })),
+      ...(hidden > 0 ? [{ kind: 'more', section, count: hidden } as const] : []),
+    ]
+  })
+}
+
+/**
+ * Names the element an item draws, for focusing and scrolling to it.
+ *
+ * @param item - The item
+ * @returns Its element's key
+ */
+function itemKey(item: Item): string {
+  if (item.kind === 'header') return `section:${item.section.name}`
+  if (item.kind === 'row') return item.row.id
+  return `more:${item.section.name}`
+}
+
+/**
+ * Estimates the lines an item takes at a width.
+ *
+ * @param item - The item
+ * @param columns - The pane's body width
+ * @returns Its lines
+ */
+function itemLines(item: Item, columns: number): number {
+  if (item.kind === 'header') return SECTION_HEADER_LINES + (item.isEmpty ? 1 : 0)
+  if (item.kind === 'row') return lines(item.row.title, titleWidth(item.label, columns))
+  return 1
+}
+
+/**
+ * Picks where the focus ring starts in the list: the first friction on
+ * screen, or Recent's header when every section is collapsed or empty.
+ *
+ * @param items - The list's items
+ * @returns The element's key
+ */
+function firstFocus(items: Item[]): string {
+  const first = items.find(item => item.kind === 'row')
+  return first?.kind === 'row' ? first.row.id : `section:${RECENT}`
+}
+
+/**
+ * The body rows the list wants: the header band and the sections' lines, up
+ * to a screenful.
+ *
+ * @param $ - The engine
  * @returns The rows to ask for
  */
-function listRows(count: number): number {
-  return Math.min(count, MAX_ROWS_OPEN) + LIST_TOP_LINES
+async function listRows($: EngineInterface): Promise<number> {
+  const total = (await drawnItems($)).reduce((sum, item) => sum + itemLines(item, drawnColumns), 0)
+  return Math.min(total, MAX_LIST_LINES) + LIST_TOP_LINES
 }
 
 /**
@@ -198,15 +371,16 @@ function detailRows(row: FrictionRow, columns: number): number {
 }
 
 /**
- * Shows the list again with the friction just left focused. Focus has to be
- * moved by hand: autoFocus applies only as the pane takes the keyboard.
+ * Shows the list again with an element focused, such as the friction just
+ * left. Focus has to be moved by hand: autoFocus applies only as the pane
+ * takes the keyboard.
  *
  * @param $ - The engine
- * @param id - The friction whose details were showing
+ * @param id - The key of the element to focus: a friction's id, or a section header's
  */
 async function backToList($: EngineInterface, id: string): Promise<void> {
   await update($, view, () => ({ id, isDetails: false }))
-  await openPane($, { rows: listRows((await read($, rows)).length), focus: true })
+  await openPane($, { rows: await listRows($), focus: true })
   // In a list longer than the pane the row may be out of view, and only a
   // row in view can take the focus.
   await $.ui.scroll({ to: { key: id }, in: PANE })
@@ -228,7 +402,7 @@ async function useFix($: EngineInterface, row: FrictionRow, solution: SolutionRo
   await update($, textMode, () => 'shows' as const)
   await update($, view, () => ({ id: row.id, isDetails: false }))
   await $.ui.close({ id: PANE })
-  await openPane($, { rows: listRows((await read($, rows)).length), focus: false })
+  await openPane($, { rows: await listRows($), focus: false })
   $.ui.log(`Using a teammate's fix for "${row.title}"`)
   await $.command.run({ command: FIX_COMMAND, args: `${row.id} ${solution.id}` })
 }
@@ -257,12 +431,40 @@ async function dismissFriction($: EngineInterface, row: FrictionRow): Promise<vo
   }
   const left = await update($, rows, list => list.filter(one => one.id !== row.id))
   $.ui.log(`Dismissed "${row.title}". Teammates' agents will stop looking for fixes. Run /quotient:dismissed to restore it.`)
-  const next = left[0]
-  if (next === undefined) {
+  if (left.length === 0) {
     await $.ui.close({ id: PANE })
     return
   }
-  await backToList($, next.id)
+  await backToList($, firstFocus(await drawnItems($)))
+}
+
+/**
+ * Collapses a section, or expands it again, keeping its header focused.
+ *
+ * @param $ - The engine
+ * @param name - The section's name
+ */
+async function toggleSection($: EngineInterface, name: string): Promise<void> {
+  await update($, sectionsShown, shown => ({
+    ...shown,
+    collapsed: shown.collapsed.includes(name) ? shown.collapsed.filter(one => one !== name) : [...shown.collapsed, name],
+  }))
+  await openPane($, { rows: await listRows($), focus: true })
+  await $.ui.focus({ requestId: PANE, key: `section:${name}` })
+}
+
+/**
+ * Shows every friction in a section, and moves the focus to the first one
+ * that was hidden, since the row that showed them is gone.
+ *
+ * @param $ - The engine
+ * @param section - The section
+ */
+async function showAll($: EngineInterface, section: Section): Promise<void> {
+  await update($, sectionsShown, shown => ({ ...shown, expanded: [...shown.expanded, section.name] }))
+  await openPane($, { rows: await listRows($), focus: true })
+  const next = section.rows[SECTION_SIZE]
+  if (next !== undefined) await $.ui.focus({ requestId: PANE, key: next.id })
 }
 
 /**
@@ -389,11 +591,12 @@ function footerTree({ Box, Text }: Els, hints: string, columns: number) {
 
 /**
  * Draws one friction's row: its severity symbol, its title, which wraps
- * rather than being cut, and its fix count on the right. The row the main
+ * rather than being cut, and its label on the right. The row the main
  * thread is working on is outlined.
  *
  * @param els - The surface's elements
  * @param options.row - The friction
+ * @param options.label - The text on its right, or null for none
  * @param options.isWorking - Whether the main thread is working on one of its fixes
  * @param options.hasFocus - Whether the ring starts on this row
  * @param options.onPress - What Enter or a click does
@@ -401,10 +604,11 @@ function footerTree({ Box, Text }: Els, hints: string, columns: number) {
  */
 function rowTree(
   { Box, Text, Button }: Els,
-  options: { row: FrictionRow; isWorking: boolean; hasFocus: boolean; onPress: () => Promise<void> },
+  options: { row: FrictionRow; label: string | null; isWorking: boolean; hasFocus: boolean; onPress: () => Promise<void> },
 ) {
-  const { row, isWorking, hasFocus, onPress } = options
+  const { row, label, isWorking, hasFocus, onPress } = options
   const color = symbolColor(row.symbol)
+  const isApplied = hasAppliedFix(row)
   return (
     <Box key={`row:${row.id}`} flexDirection="row" {...(isWorking ? { borderStyle: 'round', borderColor: 'success' } : {})}>
       <Box width={SYMBOL_WIDTH} flexShrink={0}>
@@ -417,9 +621,13 @@ function rowTree(
           {row.title}
         </Button>
       </Box>
-      <Box flexShrink={0} marginLeft={STATUS_GAP}>
-        <Text color="success">{row.status}</Text>
-      </Box>
+      {label !== null && (
+        <Box flexShrink={0} marginLeft={STATUS_GAP}>
+          <Text color={isApplied ? 'success' : undefined} dimColor={!isApplied}>
+            {label}
+          </Text>
+        </Box>
+      )}
     </Box>
   )
 }
@@ -503,10 +711,12 @@ export const registerListFixes: Register = on => {
     if (fixable.length === 0) return { text: ALL_APPLIED }
 
     await update($, rows, () => fixable)
-    const label = endsAt === null ? null : trialLabel(endsAt, await $.clock.now())
-    await update($, trial, () => label)
+    const now = await $.clock.now()
+    await update($, trial, () => (endsAt === null ? null : trialLabel(endsAt, now)))
+    await update($, recentSince, () => recentStart(now))
     await update($, view, () => null)
-    if (!(await openPane($, { rows: listRows(fixable.length), focus: true }))) {
+    await update($, sectionsShown, () => ({ collapsed: [], expanded: [] }))
+    if (!(await openPane($, { rows: await listRows($), focus: true }))) {
       await $.ui.close({ id: PANE })
       return next(e)
     }
@@ -537,27 +747,26 @@ export const registerListFixes: Register = on => {
 
   // While the list is longer than the pane, Claude Code spends the arrow keys
   // scrolling it, which leaves the selection behind. In the list, an arrow
-  // moves the selection one row instead, scrolling only to keep it in view.
-  // The wheel (which has a pointer) and the page keys still scroll.
+  // moves the selection to the next header, friction or "Show more" row
+  // instead, scrolling only to keep it in view. The wheel (which has a
+  // pointer) and the page keys still scroll.
   on('ui.scroll', async ($, e, next) => {
     const isArrow = e.origin.kind === 'person' && e.pointer === undefined && Math.abs(e.by) === 1
     if (e.requestId !== PANE || !isArrow || (await read($, view))?.isDetails) return next(e)
-    const list = await read($, rows)
-    const index = list.findIndex(one => one.id === focusedId)
-    const target = list[index + e.by]
+    const items = await drawnItems($)
+    const index = items.findIndex(item => itemKey(item) === focusedId)
+    const target = items[index + e.by]
     if (index === -1 || target === undefined) return next(e)
 
-    // The header and the label take the first lines of the body, then each
-    // friction takes as many lines as its title wraps to.
+    // The header band takes the first line of the body, then each item takes
+    // as many lines as it wraps to.
     const columns = drawnColumns
-    const top = (at: number) =>
-      list.slice(0, at).reduce((sum, one) => sum + lines(one.title, titleWidth(one, columns)), LIST_TOP_LINES)
-    const first = top(index + e.by)
-    const last = first + lines(target.title, titleWidth(target, columns)) - 1
+    const first = items.slice(0, index + e.by).reduce((sum, item) => sum + itemLines(item, columns), LIST_TOP_LINES)
+    const last = first + itemLines(target, columns) - 1
     const offset = drawnOffset
     const shown = first < offset ? first : last >= offset + e.bodyRows ? last - e.bodyRows + 1 : offset
     const scrolled = await next({ ...e, offset: shown })
-    await $.ui.focus({ requestId: PANE, key: target.id })
+    await $.ui.focus({ requestId: PANE, key: itemKey(target) })
     return scrolled
   }).catch(($, e, next) => next(e))
 
@@ -590,16 +799,49 @@ export const registerListFixes: Register = on => {
     }
 
     if (row === undefined) {
-      const focused = list.some(one => one.id === shown?.id) ? shown?.id : list[0]?.id
+      const items = await drawnItems($)
+      const focused = shown !== null && items.some(item => itemKey(item) === shown.id) ? shown.id : firstFocus(items)
       return (
         <Box flexDirection="column" minHeight={bodyRows}>
           {headerTree(els, columns, trialText)}
-          <Box marginTop={1}>
-            <Text dimColor>{`FIXES READY · ${list.length}`}</Text>
-          </Box>
-          {list.map(one =>
-            rowTree(els, {
+          {items.map(item => {
+            if (item.kind === 'header') {
+              const { section, isCollapsed } = item
+              const text = `${isCollapsed ? '▸' : '▾'} ${section.name.toUpperCase()} ${section.rows.length}`
+              return (
+                <Box key={`header:${section.name}`} flexDirection="column" marginTop={1}>
+                  <Button
+                    key={itemKey(item)}
+                    plain
+                    autoFocus={itemKey(item) === focused ? true : undefined}
+                    onPress={() => toggleSection($, section.name)}
+                  >
+                    <Text dimColor>{text}</Text>
+                    {fillRow(text.length, columns)}
+                  </Button>
+                  {item.isEmpty && (
+                    <Box marginLeft={SYMBOL_WIDTH}>
+                      <Text dimColor>{EMPTY_SECTION}</Text>
+                    </Box>
+                  )}
+                </Box>
+              )
+            }
+            if (item.kind === 'more') {
+              const text = `Show ${item.count} more`
+              return (
+                <Box key={`more-row:${item.section.name}`} marginLeft={SYMBOL_WIDTH}>
+                  <Button key={`more:${item.section.name}`} plain onPress={() => showAll($, item.section)}>
+                    <Text dimColor>{text}</Text>
+                    {fillRow(text.length, columns - SYMBOL_WIDTH)}
+                  </Button>
+                </Box>
+              )
+            }
+            const one = item.row
+            return rowTree(els, {
               row: one,
+              label: item.label,
               isWorking: inProgress?.frictionId === one.id,
               hasFocus: one.id === focused,
               onPress: async () => {
@@ -611,8 +853,8 @@ export const registerListFixes: Register = on => {
                   await $.ui.focus({ requestId: PANE, key: `fix:${first.id}` })
                 }
               },
-            }),
-          )}
+            })
+          })}
           <Box marginTop={1} flexGrow={1}>
             <Text dimColor>{NOTE}</Text>
           </Box>

@@ -32,6 +32,9 @@ export type FrictionRow = {
 /** The friction the pane last opened, and whether its details are showing. */
 export type FrictionView = { id: string; isDetails: boolean } | null
 
+/** The list-fixes pane's sections, by name, that the operator collapsed, and those showing every friction. */
+export type SectionsShown = { collapsed: string[]; expanded: string[] }
+
 /** The teammate's fix the operator picked in the pane and the main thread is working on. */
 export type FixInProgress = { frictionId: string; solutionId: string } | null
 
@@ -212,6 +215,7 @@ declare module 'claude-code' {
     quotient: {
       rows: Shaped<FrictionRow[]>
       view: FrictionView
+      listSections: Shaped<SectionsShown>
       working: FixInProgress
       fixDrawn: Shaped<FixDrawn>
       fixesImplemented: number
@@ -221,6 +225,8 @@ declare module 'claude-code' {
       trialEndedCopied: boolean | null
       /** How long the company's trial has left, as the list-fixes pane's header shows it; null with no trial. */
       trialLabel: string | null
+      /** The first day the list-fixes pane's Recent section holds, as `YYYY-MM-DD` in UTC. */
+      recentSince: string
       setupDrawn: Shaped<SetupDrawn>
       setupRun: Shaped<SetupRun>
       setupHiddenMessages: Shaped<string[]>

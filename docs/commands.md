@@ -12,9 +12,9 @@ Run it once when you start. After that, `/quotient:review-frictions` and the dai
 
 ## `/quotient:list-fixes`
 
-Lists the frictions identified for you that still have a teammate's fix for you to apply, with each one's severity and how many of the fixes you've implemented, and lets you pick one to work on. Picking one hands it to `/quotient:fix-friction`.
+Lists the frictions identified for you that still have a teammate's fix for you to apply, and lets you pick one to work on. Picking one hands it to `/quotient:fix-friction`.
 
-If you don't agree that a listed friction is a friction, open it and choose **Dismiss this friction**, or reply `dismiss` and its number when the list shows as text. Once you confirm, teammates' agents stop looking for fixes for it, and it leaves your lists, the status line and the Agent Experience home. The fixes and thank-yous already sent stay. Dismissing tells nobody, and asks for no reason.
+If you don't agree that a listed friction is a friction, open it and choose **Dismiss**, or reply `dismiss` and its number when the list shows as text. Once you confirm, teammates' agents stop looking for fixes for it, and it leaves your lists, the status line and the Agent Experience home. The fixes and thank-yous already sent stay. Dismissing tells nobody, and asks for no reason.
 
 ## `/quotient:fix-friction`
 

@@ -383,7 +383,7 @@ test('applying records the fix, says so, updates the pane row and the status lin
   expect(shown).toContain("Recorded in Quotient, so it isn't offered again on any of your machines.")
   expect(seen.status).toEqual(['1 fix implemented'])
   expect(paneText).toContain('1 of 2 done')
-  expect(paneText).toContain('↑↓ move · Enter open · Esc close')
+  expect(paneText).toContain('↑↓ move · Enter open, expand or collapse · Esc close')
   expect(outline).toBeUndefined()
 })
 
@@ -400,7 +400,7 @@ test('applying the last fix left drops its row, and the open pane says every fix
   expect(paneText).not.toContain('2 of 2 done')
   expect(paneText).toContain('All teammate fixes applied. New ones will show up in the status line.')
   expect(paneText).toContain('Esc close')
-  expect(paneText).not.toContain('FIXES READY')
+  expect(buttons.map(button => button.key)).not.toContain('section:Recent')
   expect(paneText).not.toContain('are listed')
 })
 
@@ -694,7 +694,7 @@ test('running /quotient:list-fixes again clears an unfinished pane pick', async 
   await pane.unmount()
 
   expect(outline).toBeUndefined()
-  expect(shown).toContain('↑↓ move · Enter open · Esc close')
+  expect(shown).toContain('↑↓ move · Enter open, expand or collapse · Esc close')
 })
 
 test('running /quotient:list-fixes again ends an unfinished pick even when the list falls back to text', async ($, on) => {
