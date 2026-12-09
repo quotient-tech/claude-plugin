@@ -31,8 +31,8 @@ const ADDRESS = new RegExp(String.raw`(?<![\p{L}\p{N}._%+-])${EMAIL.source}`, 'g
 // leaves an address at a numeric domain such as `163.com` refused.
 const VERSION_PIN = /@v?\d+\.\d+/
 // An address's domain has a label of letters alone, such as `.com`, wherever
-// the match ends; a version pin's, such as `typescript@5.6.2` or
-// `checkout@v4.1.1`, never does.
+// the match ends; a numeric version pin's, such as `typescript@5.6.2` or
+// `checkout@v4.1.1`, doesn't, and `VERSION_PIN` covers one that does.
 const EMAIL_DOMAIN = /@[^@\s]*\.\p{L}{2,}(?!\p{L})/u
 const SECRETS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
