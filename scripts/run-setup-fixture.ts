@@ -52,7 +52,10 @@ export function pluginUrl(): string {
  * @returns The arguments for `claude`.
  */
 export function setupArgs(mode: string): string[] {
-  return ["-p", "/quotient:setup", "--plugin-dir", PLUGIN, "--permission-mode", mode, "--allowedTools", ...ALLOWED_TOOLS, "--output-format", "json"];
+  // The skills fall back to the claude.ai Quotient connectors when the plugin's
+  // server isn't connected, and those reach dev or production, so a run that
+  // can't reach the local Quotient fails instead.
+  return ["-p", "/quotient:setup", "--plugin-dir", PLUGIN, "--permission-mode", mode, "--allowedTools", ...ALLOWED_TOOLS, "--disallowedTools", "mcp__claude_ai_Quotient*", "--output-format", "json"];
 }
 
 // The environment that pins the run's window to the sessions' days.
