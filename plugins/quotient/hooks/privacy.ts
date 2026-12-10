@@ -23,11 +23,17 @@ const HOME_PATH = /(?:^|[^\w.~-])\/(?:Users|home)\/[^\s/\\'"`]+|\b[A-Za-z]:\\Use
 // spells out the username and layout: one named under `.claude/projects/`,
 // or a home folder's path in that dashed form, such as `-Users-jane-app`.
 const PROJECT_FOLDER = /\.claude\/projects\/[\w-]|(?:^|[^\w-])-(?:Users|home)-[A-Za-z0-9]/
-// A git host's SSH user, as in `git@github.com:owner/app.git`, names no one.
-const SSH_REMOTE = /^git@/
+// Starts only at a token boundary, so a long run with no `@` is scanned once
+// rather than from every position in it.
+const ADDRESS = new RegExp(String.raw`(?<![\p{L}\p{N}._%+-])${EMAIL.source}`, 'gu')
+// A version pin, such as `pkg@1.0.0.beta`, `checkout@v4.1.1` or
+// `tool@1.2.3-beta.alpha`: the whole domain is a dotted version, with an
+// optional prerelease and one trailing word. Addresses such as `li@163.com`
+// and `jane@1.2.example.com` don't have that shape.
+const VERSION_PIN = new RegExp(String.raw`@v?\d+(\.\d+)+(-[\p{L}\p{N}.-]+)?(\.\p{L}[\p{L}\p{N}]*)?$`, 'u')
 // An address's domain has a label of letters alone, such as `.com`, wherever
-// the match ends; a version pin's, such as `typescript@5.6.2` or
-// `checkout@v4.1.1`, never does.
+// the match ends; a numeric version pin's, such as `typescript@5.6.2` or
+// `checkout@v4.1.1`, doesn't, and `VERSION_PIN` covers one that does.
 const EMAIL_DOMAIN = /@[^@\s]*\.\p{L}{2,}(?!\p{L})/u
 const SECRETS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
@@ -72,14 +78,21 @@ function namesHomeProject(text: string, home: string): boolean {
 
 /**
  * Tells whether a text holds an email address, leaving out a git host's SSH
- * user.
+ * user and version pins.
  *
  * @param text - The field's text
  * @returns Whether it holds one
  */
 function holdsEmail(text: string): boolean {
-  for (const match of text.matchAll(new RegExp(EMAIL.source, 'gu'))) {
-    if (!SSH_REMOTE.test(match[0]) && EMAIL_DOMAIN.test(match[0])) return true
+  for (const match of text.matchAll(ADDRESS)) {
+    const [address] = match
+    // A git host's SSH user, as in `git@github.com:owner/app.git` or
+    // `ssh://git@github.com/owner/app.git`, names no one; a `git@` address
+    // outside a remote is a mailbox.
+    const isSshRemote =
+      address.startsWith('git@') &&
+      (text[match.index + address.length] === ':' || text.slice(0, match.index).endsWith('ssh://'))
+    if (!isSshRemote && !VERSION_PIN.test(address) && EMAIL_DOMAIN.test(address)) return true
   }
   return false
 }

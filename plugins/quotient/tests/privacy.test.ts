@@ -61,6 +61,36 @@ test('an email address is found even when text runs on after its domain', () => 
   }
 })
 
+test('version pins are clean, whatever their segments hold', () => {
+  for (const text of ['Pin pkg@1.0.0.beta', 'Pin pkg@1.0.0-beta', 'Pin tool@1.2.3-beta.alpha', 'Pin typescript@5.6.2', 'Use actions/checkout@v4.1.1']) {
+    expect(privateText({ description: text }, HOME)).toBe(null)
+  }
+})
+
+test('an email address at a numeric domain or subdomain is still found', () => {
+  expect(privateText({ title: 'Ask li@163.com' }, HOME)).toEqual({ field: 'title', kind: 'an email address' })
+  expect(privateText({ title: 'Contact jane@1.2.example.com' }, HOME)).toEqual({ field: 'title', kind: 'an email address' })
+})
+
+test("a git@ mailbox is found, while a git host's SSH remote is clean", () => {
+  expect(privateText({ title: 'Contact git@example.com' }, HOME)).toEqual({ field: 'title', kind: 'an email address' })
+  expect(privateText({ title: 'Clone git@github.com:owner/app.git' }, HOME)).toBe(null)
+  expect(privateText({ title: 'Clone ssh://git@github.com/owner/app.git' }, HOME)).toBe(null)
+})
+
+test('an email address next to a version pin is still found', () => {
+  expect(privateText({ title: 'Pin pkg@1.0.0.beta and ask jane@example.com' }, HOME)).toEqual({
+    field: 'title',
+    kind: 'an email address',
+  })
+})
+
+test('a long text with no @ is checked quickly', () => {
+  const start = Date.now()
+  expect(privateText({ description: 'a'.repeat(40_000) }, HOME)).toBe(null)
+  expect(Date.now() - start).toBeLessThan(100)
+})
+
 test('a secret is found by its well-known shape', () => {
   const secrets = [
     '-----BEGIN OPENSSH ' + 'PRIVATE KEY-----',
