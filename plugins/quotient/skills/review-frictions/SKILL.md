@@ -94,6 +94,7 @@ For each friction left, call `submit_friction` with these fields:
   - Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more
   - Recurring: it appeared in 3 or more sessions
 - `tags`: tag keywords describing the friction
+- `category`: the friction's category id from Agent Experiences
 - `origin`: `"review"`
 
 Leave out `runId` and `repository`.

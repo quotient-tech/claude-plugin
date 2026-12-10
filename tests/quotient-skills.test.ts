@@ -1202,10 +1202,11 @@ test("review-frictions: sends a match with a resolved friction only when it appe
 test("review-frictions: submits each new friction in submit_friction's shape, from its most recent session", () => {
   const { body } = skill("review-frictions");
   const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
-  for (const field of ["sessionId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "origin"]) {
+  for (const field of ["sessionId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin"]) {
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
   assert.ok(section.includes('- `origin`: `"review"`'));
+  assert.match(section, /- `category`: the friction's category id from Agent Experiences\n/);
   assert.match(section, /- `sessionId`: the most recent session it appeared in: that session's name, as `review_sessions` lists it/);
   assert.match(section, /never smaller than `affectedSessionCount`/);
   assert.match(section, /Leave out `runId` and `repository`/);
