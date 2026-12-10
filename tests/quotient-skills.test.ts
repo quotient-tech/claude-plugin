@@ -886,7 +886,7 @@ test("setup-reviewer: reads only through setup_digest, and only reports back", (
   assert.match(body, /its id, the frictions you found, each with evidence cited by the digest's line numbers/);
   assert.match(body, /`matches: <title>`/);
   assert.match(body, /anything that clearly worked well for the agent, with evidence/);
-  assert.ok(body.includes("its category, what harm it did, and what each occurrence cost in minutes, tool calls or characters of tool results, as the digest shows"));
+  assert.ok(body.includes("its category id from Agent Experiences, what harm it did, and what each occurrence cost in minutes, tool calls or characters of tool results, as the digest shows"));
   assert.ok(!body.includes("how severe it looks"), "the reviewer still rates severity, which needs counts it can't see");
 });
 
