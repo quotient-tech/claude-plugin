@@ -911,7 +911,8 @@ test("setup-reviewer: carries the setup skill's Agent Experiences section word f
   assert.equal(section(reviewer, "## Agent Experiences"), section(skill("setup").body, "## Agent Experiences"));
 });
 
-// Quotient's server keeps the same list, and stores any other value as no category.
+// Quotient's server keeps the same list, plus each parent on its own, such as
+// `automated-checks`, and stores any other value as no category.
 const FRICTION_CATEGORIES = [
   "navigation",
   "automated-checks:unwired",

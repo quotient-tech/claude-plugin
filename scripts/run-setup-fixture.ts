@@ -62,6 +62,16 @@ export function setupArgs(mode: string): string[] {
 export const SETUP_ENV: NodeJS.ProcessEnv = { ...process.env, QUOTIENT_SETUP_WINDOW_END: WINDOW_END };
 
 /**
+ * Tells whether a setup run stopped before it finished.
+ * @param status - claude's exit status; null when it was killed, such as on timeout.
+ * @param newFrictions - The run's friction count; null when finish_setup_run never replied.
+ * @returns Whether the run stopped early.
+ */
+export function runStoppedEarly(status: number | null, newFrictions: number | null): boolean {
+  return status !== 0 || newFrictions === null;
+}
+
+/**
  * Copies the sessions into the projects folder, each modified on the day of its last line.
  * @param projects - The Claude Code projects folder.
  * @returns The copied project folder.
@@ -112,7 +122,9 @@ if (import.meta.main) {
     });
     const out = JSON.parse(ran.stdout) as { session_id: string; result?: string };
     const transcript = transcriptOf(projects, out.session_id);
-    console.log(JSON.stringify({ transcript, result: out.result, ...measureSetup(readSession(transcript)) }, null, 2));
+    const measured = measureSetup(readSession(transcript));
+    console.log(JSON.stringify({ transcript, result: out.result, ...measured }, null, 2));
+    if (runStoppedEarly(ran.status, measured.newFrictions)) process.exitCode = 1;
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
