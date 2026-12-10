@@ -25,3 +25,22 @@ _Use when_ the reviewer agent failed to catch a mistake.
 - **Tool economy**: did the agent make expensive tool calls that could be streamlined? Is there any custom tooling (CLI's, MCP's) that is particularly token-inefficient? _Use when_ the agent made an expensive tool call.
 - **No-ops**: look for instructions in steering files that don't modify the agent's behavior. _Use when_ the steering files are large and unwieldy.
 - **Information access**: look for opportunities to increase the agent's access to information. Teeing dev server logs, readonly access to third-party services. _Use when_ a crucial piece of information was not available to the agent.
+
+Give each friction exactly one category: the most specific one below that fits. Send a parent on its own, such as `automated-checks`, when the subtype isn't clear, and `other` when nothing fits.
+- `navigation`: the agent took long to find a file or a piece of information, or hit a hidden dependency between files
+- `automated-checks:unwired`: a check exists, but no hook or CI job runs it, or it is silently broken
+- `automated-checks:missing`: the agent made a mistake a check could catch, and no such check exists
+- `automated-checks:no-guardrail`: the repo has no pre-commit hook and no CI job running its lint, typecheck or tests
+- `coding-standards:mechanical`: the reviewer agent missed a rule a tool could enforce
+- `coding-standards:judgment`: the reviewer agent missed a rule that needs judgment
+- `steering-files`: a large AGENTS.md or CLAUDE.md holds instructions that belong in coding standards or automated checks
+- `no-ops`: instructions in steering files don't change the agent's behavior
+- `tool-economy:output`: an expensive tool call or an oversized tool result
+- `tool-economy:tooling`: a custom CLI or MCP server that is token-inefficient
+- `information-access:logs`: the agent couldn't see runtime output it needed, such as dev-server logs
+- `information-access:service`: the agent couldn't read a third-party service it needed
+- `environment`: a cloud session's clone, setup script or dependency install failed
+- `routine-prompt:truncated`: a routine's saved prompt is cut off
+- `routine-prompt:connectors`: a routine loads connectors it doesn't use
+- `routine-prompt:timezone`: a routine runs or reports in the wrong time zone
+- `other`: none of the above fits

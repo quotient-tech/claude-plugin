@@ -910,6 +910,35 @@ test("setup-reviewer: carries the setup skill's Agent Experiences section word f
   assert.equal(section(reviewer, "## Agent Experiences"), section(skill("setup").body, "## Agent Experiences"));
 });
 
+// Quotient's server keeps the same list, and stores any other value as no category.
+const FRICTION_CATEGORIES = [
+  "navigation",
+  "automated-checks:unwired",
+  "automated-checks:missing",
+  "automated-checks:no-guardrail",
+  "coding-standards:mechanical",
+  "coding-standards:judgment",
+  "steering-files",
+  "no-ops",
+  "tool-economy:output",
+  "tool-economy:tooling",
+  "information-access:logs",
+  "information-access:service",
+  "environment",
+  "routine-prompt:truncated",
+  "routine-prompt:connectors",
+  "routine-prompt:timezone",
+  "other",
+];
+
+test("Agent Experiences: names exactly the friction categories Quotient keeps, one per friction", () => {
+  const experiences = section(skill("setup").body, "## Agent Experiences");
+  const ids = [...experiences.matchAll(/^- `([^`]+)`:/gm)].map((m) => m[1]);
+  assert.deepEqual(ids, FRICTION_CATEGORIES);
+  assert.match(experiences, /Give each friction exactly one category: the most specific one below that fits/);
+  assert.match(experiences, /Send a parent on its own, such as `automated-checks`, when the subtype isn't clear, and `other` when nothing fits/);
+});
+
 test("setup: hands each batch to a setup-reviewer, at most 16 at once, and writes what they report itself", () => {
   const { body } = skill("setup");
   assert.match(body, /`subagent_type: "quotient:setup-reviewer"`/);
