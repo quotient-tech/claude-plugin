@@ -173,7 +173,7 @@ Send each batch's frictions in one call to `submit_frictions`, with them as `fri
   - Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more
   - Recurring: it appeared in 3 or more sessions or routine runs
 - `tags`: tag keywords describing the friction
-- `category`: the friction's category id from Agent Experiences: the one its reviewer reported, or your own for the routine runs and cloud sessions you reviewed yourself
+- `category`: the friction's category id from Agent Experiences: the one its setup reviewer reported, or, for any source you reviewed yourself, your own
 - `origin`: `"setup"`
 
 An update to a friction already submitted carries every field above, as a new one does, and its `frictionId`. Rate its `severity` again by the rule above, with its new `affectedSessionCount`.

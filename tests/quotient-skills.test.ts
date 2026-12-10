@@ -576,7 +576,7 @@ test("setup: sends each batch's frictions in one submit_frictions call, each fri
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
   assert.ok(section.includes('- `origin`: `"setup"`'));
-  assert.match(section, /- `category`: the friction's category id from Agent Experiences: the one its reviewer reported, or your own for the routine runs and cloud sessions you reviewed yourself/);
+  assert.match(section, /- `category`: the friction's category id from Agent Experiences: the one its setup reviewer reported, or, for any source you reviewed yourself, your own/);
   assert.ok(!body.includes("- `fix`:"), "fix is still a friction field");
   assert.ok(!body.includes("- `discoveredAt`:"), "Quotient records when it was found");
   assert.match(section, /Send each batch's frictions in one call to `submit_frictions`, with them as `frictions`/);
