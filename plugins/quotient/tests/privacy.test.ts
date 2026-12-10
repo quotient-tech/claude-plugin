@@ -67,13 +67,15 @@ test('version pins are clean, whatever their segments hold', () => {
   }
 })
 
-test('an email address at a numeric domain is still found', () => {
+test('an email address at a numeric domain or subdomain is still found', () => {
   expect(privateText({ title: 'Ask li@163.com' }, HOME)).toEqual({ field: 'title', kind: 'an email address' })
+  expect(privateText({ title: 'Contact jane@1.2.example.com' }, HOME)).toEqual({ field: 'title', kind: 'an email address' })
 })
 
 test("a git@ mailbox is found, while a git host's SSH remote is clean", () => {
   expect(privateText({ title: 'Contact git@example.com' }, HOME)).toEqual({ field: 'title', kind: 'an email address' })
   expect(privateText({ title: 'Clone git@github.com:owner/app.git' }, HOME)).toBe(null)
+  expect(privateText({ title: 'Clone ssh://git@github.com/owner/app.git' }, HOME)).toBe(null)
 })
 
 test('an email address next to a version pin is still found', () => {

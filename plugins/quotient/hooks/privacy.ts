@@ -27,9 +27,10 @@ const PROJECT_FOLDER = /\.claude\/projects\/[\w-]|(?:^|[^\w-])-(?:Users|home)-[A
 // rather than from every position in it.
 const ADDRESS = new RegExp(String.raw`(?<![\p{L}\p{N}._%+-])${EMAIL.source}`, 'gu')
 // A version pin, such as `pkg@1.0.0.beta`, `checkout@v4.1.1` or
-// `tool@1.2.3-beta.alpha`: a domain starting with two numeric segments, which
-// leaves an address at a numeric domain such as `163.com` refused.
-const VERSION_PIN = /@v?\d+\.\d+/
+// `tool@1.2.3-beta.alpha`: the whole domain is a dotted version, with an
+// optional prerelease and one trailing word. Addresses such as `li@163.com`
+// and `jane@1.2.example.com` don't have that shape.
+const VERSION_PIN = new RegExp(String.raw`@v?\d+(\.\d+)+(-[\p{L}\p{N}.-]+)?(\.\p{L}[\p{L}\p{N}]*)?$`, 'u')
 // An address's domain has a label of letters alone, such as `.com`, wherever
 // the match ends; a numeric version pin's, such as `typescript@5.6.2` or
 // `checkout@v4.1.1`, doesn't, and `VERSION_PIN` covers one that does.
@@ -85,9 +86,12 @@ function namesHomeProject(text: string, home: string): boolean {
 function holdsEmail(text: string): boolean {
   for (const match of text.matchAll(ADDRESS)) {
     const [address] = match
-    // A git host's SSH user, as in `git@github.com:owner/app.git`, names no
-    // one; a `git@` address without the remote's `:` is a mailbox.
-    const isSshRemote = address.startsWith('git@') && text[match.index + address.length] === ':'
+    // A git host's SSH user, as in `git@github.com:owner/app.git` or
+    // `ssh://git@github.com/owner/app.git`, names no one; a `git@` address
+    // outside a remote is a mailbox.
+    const isSshRemote =
+      address.startsWith('git@') &&
+      (text[match.index + address.length] === ':' || text.slice(0, match.index).endsWith('ssh://'))
     if (!isSshRemote && !VERSION_PIN.test(address) && EMAIL_DOMAIN.test(address)) return true
   }
   return false
