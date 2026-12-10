@@ -572,10 +572,11 @@ test("setup: starts or resumes the run before the long analysis starts", () => {
 test("setup: sends each batch's frictions in one submit_frictions call, each friction with submit_friction's fields", () => {
   const { body } = skill("setup");
   const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
-  for (const field of ["runId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "origin"]) {
+  for (const field of ["runId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin"]) {
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
   assert.ok(section.includes('- `origin`: `"setup"`'));
+  assert.match(section, /- `category`: the friction's category id from Agent Experiences: the one its reviewer reported, or your own for the routine runs and cloud sessions you reviewed yourself/);
   assert.ok(!body.includes("- `fix`:"), "fix is still a friction field");
   assert.ok(!body.includes("- `discoveredAt`:"), "Quotient records when it was found");
   assert.match(section, /Send each batch's frictions in one call to `submit_frictions`, with them as `frictions`/);
@@ -620,7 +621,7 @@ test("setup: rates an updated friction's severity again with its new count", () 
 // batches: it reports what each occurrence cost, and setup sets the severity.
 test("setup: rates impact and severity itself, from what the reviewers report each occurrence cost", () => {
   const { body } = skill("setup");
-  assert.ok(body.includes("the frictions they found, with evidence and what each occurrence cost,"));
+  assert.ok(body.includes("the frictions they found, each with its category id, evidence and what each occurrence cost,"));
   assert.ok(body.includes("Set each friction's `impact` and `severity` yourself, from their reports and the run's counts."));
 });
 
