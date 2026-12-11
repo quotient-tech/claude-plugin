@@ -572,10 +572,11 @@ test("setup: starts or resumes the run before the long analysis starts", () => {
 test("setup: sends each batch's frictions in one submit_frictions call, each friction with submit_friction's fields", () => {
   const { body } = skill("setup");
   const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
-  for (const field of ["runId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "origin"]) {
+  for (const field of ["runId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin"]) {
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
   assert.ok(section.includes('- `origin`: `"setup"`'));
+  assert.match(section, /- `category`: the friction's category id from Agent Experiences: the one its setup reviewer reported, or, for any source you reviewed yourself, your own/);
   assert.ok(!body.includes("- `fix`:"), "fix is still a friction field");
   assert.ok(!body.includes("- `discoveredAt`:"), "Quotient records when it was found");
   assert.match(section, /Send each batch's frictions in one call to `submit_frictions`, with them as `frictions`/);
@@ -620,7 +621,7 @@ test("setup: rates an updated friction's severity again with its new count", () 
 // batches: it reports what each occurrence cost, and setup sets the severity.
 test("setup: rates impact and severity itself, from what the reviewers report each occurrence cost", () => {
   const { body } = skill("setup");
-  assert.ok(body.includes("the frictions they found, with evidence and what each occurrence cost,"));
+  assert.ok(body.includes("the frictions they found, each with its category id, evidence and what each occurrence cost,"));
   assert.ok(body.includes("Set each friction's `impact` and `severity` yourself, from their reports and the run's counts."));
 });
 
@@ -886,7 +887,7 @@ test("setup-reviewer: reads only through setup_digest, and only reports back", (
   assert.match(body, /its id, the frictions you found, each with evidence cited by the digest's line numbers/);
   assert.match(body, /`matches: <title>`/);
   assert.match(body, /anything that clearly worked well for the agent, with evidence/);
-  assert.ok(body.includes("its category, what harm it did, and what each occurrence cost in minutes, tool calls or characters of tool results, as the digest shows"));
+  assert.ok(body.includes("its category id from Agent Experiences, what harm it did, and what each occurrence cost in minutes, tool calls or characters of tool results, as the digest shows"));
   assert.ok(!body.includes("how severe it looks"), "the reviewer still rates severity, which needs counts it can't see");
 });
 
@@ -908,6 +909,36 @@ function section(body: string, heading: string): string {
 test("setup-reviewer: carries the setup skill's Agent Experiences section word for word", () => {
   const reviewer = readFrontmatter(join(PLUGIN, "agents", "setup-reviewer.md")).body;
   assert.equal(section(reviewer, "## Agent Experiences"), section(skill("setup").body, "## Agent Experiences"));
+});
+
+// Quotient's server keeps the same list, plus each parent on its own, such as
+// `automated-checks`, and stores any other value as no category.
+const FRICTION_CATEGORIES = [
+  "navigation",
+  "automated-checks:unwired",
+  "automated-checks:missing",
+  "automated-checks:no-guardrail",
+  "coding-standards:mechanical",
+  "coding-standards:judgment",
+  "steering-files",
+  "no-ops",
+  "tool-economy:output",
+  "tool-economy:tooling",
+  "information-access:logs",
+  "information-access:service",
+  "environment",
+  "routine-prompt:truncated",
+  "routine-prompt:connectors",
+  "routine-prompt:timezone",
+  "other",
+];
+
+test("Agent Experiences: names exactly the friction categories Quotient keeps, one per friction", () => {
+  const experiences = section(skill("setup").body, "## Agent Experiences");
+  const ids = [...experiences.matchAll(/^- `([^`]+)`:/gm)].map((m) => m[1]);
+  assert.deepEqual(ids, FRICTION_CATEGORIES);
+  assert.match(experiences, /Give each friction exactly one category: the most specific one below that fits/);
+  assert.match(experiences, /Send a parent on its own, such as `automated-checks`, when the subtype isn't clear, and `other` when nothing fits/);
 });
 
 test("setup: hands each batch to a setup-reviewer, at most 16 at once, and writes what they report itself", () => {
@@ -1172,10 +1203,11 @@ test("review-frictions: sends a match with a resolved friction only when it appe
 test("review-frictions: submits each new friction in submit_friction's shape, from its most recent session", () => {
   const { body } = skill("review-frictions");
   const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
-  for (const field of ["sessionId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "origin"]) {
+  for (const field of ["sessionId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin"]) {
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
   assert.ok(section.includes('- `origin`: `"review"`'));
+  assert.match(section, /- `category`: the friction's category id from Agent Experiences\n/);
   assert.match(section, /- `sessionId`: the most recent session it appeared in: that session's name, as `review_sessions` lists it/);
   assert.match(section, /never smaller than `affectedSessionCount`/);
   assert.match(section, /Leave out `runId` and `repository`/);

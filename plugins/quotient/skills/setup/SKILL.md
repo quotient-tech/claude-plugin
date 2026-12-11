@@ -74,6 +74,25 @@ _Use when_ the reviewer agent failed to catch a mistake.
 - **No-ops**: look for instructions in steering files that don't modify the agent's behavior. _Use when_ the steering files are large and unwieldy.
 - **Information access**: look for opportunities to increase the agent's access to information. Teeing dev server logs, readonly access to third-party services. _Use when_ a crucial piece of information was not available to the agent.
 
+Give each friction exactly one category: the most specific one below that fits. Send a parent on its own, such as `automated-checks`, when the subtype isn't clear, and `other` when nothing fits.
+- `navigation`: the agent took long to find a file or a piece of information, or hit a hidden dependency between files
+- `automated-checks:unwired`: a check exists, but no hook or CI job runs it, or it is silently broken
+- `automated-checks:missing`: the agent made a mistake a check could catch, and no such check exists
+- `automated-checks:no-guardrail`: the repo has no pre-commit hook and no CI job running its lint, typecheck or tests
+- `coding-standards:mechanical`: the reviewer agent missed a rule a tool could enforce
+- `coding-standards:judgment`: the reviewer agent missed a rule that needs judgment
+- `steering-files`: a large AGENTS.md or CLAUDE.md holds instructions that belong in coding standards or automated checks
+- `no-ops`: instructions in steering files don't change the agent's behavior
+- `tool-economy:output`: an expensive tool call or an oversized tool result
+- `tool-economy:tooling`: a custom CLI or MCP server that is token-inefficient
+- `information-access:logs`: the agent couldn't see runtime output it needed, such as dev-server logs
+- `information-access:service`: the agent couldn't read a third-party service it needed
+- `environment`: a cloud session's clone, setup script or dependency install failed
+- `routine-prompt:truncated`: a routine's saved prompt is cut off
+- `routine-prompt:connectors`: a routine loads connectors it doesn't use
+- `routine-prompt:timezone`: a routine runs or reports in the wrong time zone
+- `other`: none of the above fits
+
 ## Cloud routines
 In a cloud session, skip this section.
 
@@ -122,7 +141,7 @@ Before submitting a friction, compare it with the run's `reportedFrictions`. Lea
 
 When `setup_start`'s reply lists batches, review exactly those, in that order, then the routine runs you sampled and the cloud sessions you read. Call `mcp__quotient__setup_digest` with each source's name, as the batch gives it, and review its digest: the prompts, errors, refusals, interrupts, repeated calls and large results, each with its transcript line. Then cite evidence from the digest, by its line numbers and short quotes. Never read a transcript itself, not even a few lines to check evidence: its lines run to tens of thousands of tokens. Don't list, count or search the projects folder yourself. The list already leaves out the sessions you skip, the sources this run has recorded, all but the latest runs of each recurring automated job (about the square root of its run count, from 3 to 15), and the sessions that hold teammates' fixes. Without that list, choose the batches yourself as below.
 
-Review sources in small batches of at most 10 sessions or routine runs. Hand each batch of local sessions to its own subagent with the Agent tool, `subagent_type: "quotient:setup-reviewer"`, at most 16 running at once. Its prompt gives the batch's sources by name, each with its folder, and the titles of the frictions this run has submitted and of its `reportedFrictions`. The reviewer already has the Agent Experiences section above, so don't repeat it. When there's only one batch, review it yourself. Review the routine runs you sampled and the cloud sessions you read yourself, since a subagent can't fetch their logs. Without that agent type, review a batch yourself or hand batches to subagents, several at a time. The review subagents only report back. For each source, they give its id (a session's transcript file name without `.jsonl`, or a routine run's id), the frictions they found, with evidence and what each occurrence cost, and anything that clearly worked well for the agent, with evidence. A friction that is the same problem as one of the titles they were given comes marked `matches: <title>`. They never submit frictions or record progress. Set each friction's `impact` and `severity` yourself, from their reports and the run's counts. Keep what worked well for the summary: it's never sent to Quotient.
+Review sources in small batches of at most 10 sessions or routine runs. Hand each batch of local sessions to its own subagent with the Agent tool, `subagent_type: "quotient:setup-reviewer"`, at most 16 running at once. Its prompt gives the batch's sources by name, each with its folder, and the titles of the frictions this run has submitted and of its `reportedFrictions`. The reviewer already has the Agent Experiences section above, so don't repeat it. When there's only one batch, review it yourself. Review the routine runs you sampled and the cloud sessions you read yourself, since a subagent can't fetch their logs. Without that agent type, review a batch yourself or hand batches to subagents, several at a time. The review subagents only report back. For each source, they give its id (a session's transcript file name without `.jsonl`, or a routine run's id), the frictions they found, each with its category id, evidence and what each occurrence cost, and anything that clearly worked well for the agent, with evidence. A friction that is the same problem as one of the titles they were given comes marked `matches: <title>`. They never submit frictions or record progress. Set each friction's `impact` and `severity` yourself, from their reports and the run's counts. Keep what worked well for the summary: it's never sent to Quotient.
 
 As soon as a batch is done, start the next waiting batch's reviewer, if any, then, before waiting on another:
 1. Send all its frictions to `submit_frictions`, in one call, or several of up to 100 when it found more: each new friction, and for one already submitted, its `frictionId`, to update the matching friction already submitted (its frequency, `affectedSessionCount`, impact and severity, and `reviewedSessionCount` set to this run's total). When it found none, skip the call.
@@ -154,6 +173,7 @@ Send each batch's frictions in one call to `submit_frictions`, with them as `fri
   - Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more
   - Recurring: it appeared in 3 or more sessions or routine runs
 - `tags`: tag keywords describing the friction
+- `category`: the friction's category id from Agent Experiences: the one its setup reviewer reported, or, for any source you reviewed yourself, your own
 - `origin`: `"setup"`
 
 An update to a friction already submitted carries every field above, as a new one does, and its `frictionId`. Rate its `severity` again by the rule above, with its new `affectedSessionCount`.

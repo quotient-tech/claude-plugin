@@ -52,11 +52,24 @@ export function pluginUrl(): string {
  * @returns The arguments for `claude`.
  */
 export function setupArgs(mode: string): string[] {
-  return ["-p", "/quotient:setup", "--plugin-dir", PLUGIN, "--permission-mode", mode, "--allowedTools", ...ALLOWED_TOOLS, "--output-format", "json"];
+  // The skills fall back to the claude.ai Quotient connectors when the plugin's
+  // server isn't connected, and those reach dev or production, so a run that
+  // can't reach the local Quotient fails instead.
+  return ["-p", "/quotient:setup", "--plugin-dir", PLUGIN, "--permission-mode", mode, "--allowedTools", ...ALLOWED_TOOLS, "--disallowedTools", "mcp__claude_ai_Quotient*", "--output-format", "json"];
 }
 
 // The environment that pins the run's window to the sessions' days.
 export const SETUP_ENV: NodeJS.ProcessEnv = { ...process.env, QUOTIENT_SETUP_WINDOW_END: WINDOW_END };
+
+/**
+ * Tells whether a setup run stopped before it finished.
+ * @param status - claude's exit status; null when it was killed, such as on timeout.
+ * @param newFrictions - The run's friction count; null when finish_setup_run never replied.
+ * @returns Whether the run stopped early.
+ */
+export function runStoppedEarly(status: number | null, newFrictions: number | null): boolean {
+  return status !== 0 || newFrictions === null;
+}
 
 /**
  * Copies the sessions into the projects folder, each modified on the day of its last line.
@@ -109,7 +122,9 @@ if (import.meta.main) {
     });
     const out = JSON.parse(ran.stdout) as { session_id: string; result?: string };
     const transcript = transcriptOf(projects, out.session_id);
-    console.log(JSON.stringify({ transcript, result: out.result, ...measureSetup(readSession(transcript)) }, null, 2));
+    const measured = measureSetup(readSession(transcript));
+    console.log(JSON.stringify({ transcript, result: out.result, ...measured }, null, 2));
+    if (runStoppedEarly(ran.status, measured.newFrictions)) process.exitCode = 1;
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
