@@ -46,6 +46,9 @@ export type FixInProgress = { frictionId: string; solutionId: string } | null
 export type FixCard = {
   friction: string
   fix: string
+  /** Who offers the fix; a card for Quotient's fix also draws its title. */
+  source: 'teammate' | 'quotient'
+  title: string | null
   file: string | null
   removed: string[]
   added: string[]

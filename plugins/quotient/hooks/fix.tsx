@@ -27,6 +27,7 @@ const THANKS_TOOL = 'mcp__quotient__fix_thanks'
 // registered them, so the hooks match them by pattern.
 const FIX_TOOLS = /^mcp__quotient__fix_(card|outcome|thanks)$/
 const OUTCOMES = ['applied', 'skipped', 'dismissed'] as const
+const SOURCES = ['teammate', 'quotient'] as const
 // The model records a fix with these itself where the fix tools draw nothing,
 // as in a cloud session.
 const MARK_TOOLS = /^mcp__(plugin_quotient_agex|claude_ai_Quotient)__mark_solution_implemented$/
@@ -73,6 +74,7 @@ const LONG_NOTE = 'Keep it under 80 characters, or choose Skip.'
 const LIST_PANE = 'frictions'
 const CLOSING_IN_PANE = 'Your other fixes are still in the side pane. Run /list-fixes to open it again anytime.'
 const CLOSING = 'You have other fixes waiting. Run /list-fixes to see them.'
+const TEAMMATES_TOO = "Teammates' fixes show up here too once they join."
 export const DISMISSED_NOTE = "It won't be offered again. Run /quotient:dismissed to restore it."
 
 const CARD_SCHEMA = {
@@ -86,7 +88,16 @@ const CARD_SCHEMA = {
     fix: {
       type: 'string',
       maxLength: MAX_CARD_TEXT,
-      description: `The teammate's fix, as its description reads. ${CARD_TEXT_LIMIT}`,
+      description: `The fix, as its description reads. ${CARD_TEXT_LIMIT}`,
+    },
+    source: {
+      enum: SOURCES,
+      description: "Who offers the fix: teammate, or quotient for a fix from Quotient. teammate when left out",
+    },
+    title: {
+      type: 'string',
+      maxLength: MAX_CARD_TEXT,
+      description: `A fix from Quotient's title. ${CARD_TEXT_LIMIT}`,
     },
     file: { type: 'string', description: 'The file the fix changes, relative to the repository, when it changes one file' },
     removed: { type: 'array', items: { type: 'string' }, description: 'The lines the fix removes, if any' },
@@ -117,7 +128,7 @@ const THANKS_SCHEMA = {
 
 // Change a tag when its value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
-const drawn = atom({ plugin: 'quotient', key: 'fixDrawn' } as const, {} as FixDrawn, { shape: 'fix-drawn-5' })
+const drawn = atom({ plugin: 'quotient', key: 'fixDrawn' } as const, {} as FixDrawn, { shape: 'fix-drawn-6' })
 const implemented = atom({ plugin: 'quotient', key: 'fixesImplemented' } as const, 0)
 // Set only when a fix is recorded, and cleared once the operator answers, so
 // a thank-you is offered once and only for a fix Quotient has recorded.
@@ -161,9 +172,14 @@ function checkLines(field: string, value: unknown): Checked<string[]> {
  * @returns The card, or the first refusal as one line naming the field
  */
 export function checkCard(input: Record<string, unknown>): Checked<FixCard> {
-  const { friction, fix, file, removed, added } = input
+  const { friction, fix, source = 'teammate', title, file, removed, added } = input
   for (const [field, value] of Object.entries({ friction, fix })) {
     const error = textError(field, value, [], MAX_CARD_TEXT)
+    if (error !== undefined) return { error }
+  }
+  if (!SOURCES.includes(source as (typeof SOURCES)[number])) return { error: 'source: must be teammate or quotient' }
+  if (title !== undefined) {
+    const error = textError('title', title, [], MAX_CARD_TEXT)
     if (error !== undefined) return { error }
   }
   if (file !== undefined) {
@@ -179,6 +195,8 @@ export function checkCard(input: Record<string, unknown>): Checked<FixCard> {
     value: {
       friction: friction as string,
       fix: fix as string,
+      source: source as (typeof SOURCES)[number],
+      title: title === undefined ? null : (title as string),
       file: file === undefined ? null : (file as string),
       removed: removedLines.value,
       added: addedLines.value,
@@ -652,14 +670,16 @@ function thanksTree({ Box, Text }: Els, shown: Extract<FixDrawn[string], { kind:
 }
 
 /**
- * Draws the fix card: the friction, a divider, the suggested fix, and the
- * file and lines it changes.
+ * Draws the fix card: the friction, a divider, the suggested fix and where it
+ * came from, and the file and lines it changes. A card for Quotient's fix
+ * also draws its title, and says teammates' fixes show up too.
  *
  * @param els - The surface's elements
  * @param card - The checked card
  * @returns The card
  */
 function cardTree({ Box, Text }: Els, card: FixCard) {
+  const isQuotient = card.source === 'quotient'
   return (
     <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1} width="100%">
       <Text bold color="error">
@@ -673,8 +693,9 @@ function cardTree({ Box, Text }: Els, card: FixCard) {
         <Text bold color="success">
           SUGGESTED FIX
         </Text>{' '}
-        <Text dimColor>· from a teammate's setup</Text>
+        <Text dimColor>{isQuotient ? '· From Quotient' : "· from a teammate's setup"}</Text>
       </Text>
+      {isQuotient && card.title !== null && <Text bold>{card.title}</Text>}
       <Text>{card.fix}</Text>
       {(card.file !== null || card.removed.length > 0 || card.added.length > 0) && (
         <Box flexDirection="column" marginTop={1}>
@@ -685,6 +706,11 @@ function cardTree({ Box, Text }: Els, card: FixCard) {
           {card.added.map(line => (
             <Text color="success">{`+ ${line}`}</Text>
           ))}
+        </Box>
+      )}
+      {isQuotient && (
+        <Box marginTop={1}>
+          <Text dimColor>{TEAMMATES_TOO}</Text>
         </Box>
       )}
     </Box>

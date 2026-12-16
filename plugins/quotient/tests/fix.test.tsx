@@ -359,6 +359,9 @@ const BAD_CARDS: { name: string; input: Record<string, unknown>; error: RegExp }
   { name: 'lines that are not a list', input: { ...CARD, removed: 'old' }, error: /^removed: must be a list of lines/ },
   { name: 'a friction over 1,000 characters', input: { ...CARD, friction: 'x'.repeat(1_001) }, error: /^friction: must be at most 1000 characters/ },
   { name: 'a fix over 1,000 characters', input: { ...CARD, fix: 'x'.repeat(1_001) }, error: /^fix: must be at most 1000 characters/ },
+  { name: 'a source other than a teammate or Quotient', input: { ...CARD, source: 'vendor' }, error: /^source: must be teammate or quotient/ },
+  { name: 'a title over 1,000 characters', input: { ...CARD, source: 'quotient', title: 'x'.repeat(1_001) }, error: /^title: must be at most 1000 characters/ },
+  { name: 'an email in the title', input: { ...CARD, source: 'quotient', title: 'Ask ron@example.com' }, error: /^title: must not hold an id or email/ },
 ]
 
 for (const { name, input, error } of BAD_CARDS) {
@@ -1384,4 +1387,45 @@ test("in a cloud session, reading the rows again after a fix is recorded says so
   await pane.unmount()
 
   expect(seen.rowReads.at(-1)).toEqual({ format: 'rows', source: 'cloud' })
+})
+
+test("a card for Quotient's fix says it's from Quotient, gives its title, and says teammates' fixes show up too", async ($, on) => {
+  engine(on)
+
+  const called = await callTool($, CARD_TOOL, 'toolu_quotient', { ...CARD, source: 'quotient', title: 'Run the linter from the repo root' })
+  const shown = await drawRow($, 'ToolUse', CARD_TOOL, 'toolu_quotient')
+
+  expect(called.result).toBe(CARD_SHOWN)
+  const parts = [
+    'YOUR FRICTION',
+    CARD.friction,
+    'SUGGESTED FIX',
+    '· From Quotient',
+    'Run the linter from the repo root',
+    CARD.fix,
+    CARD.file,
+    `+ ${CARD.added[0]}`,
+    "Teammates' fixes show up here too once they join.",
+  ]
+  let from = 0
+  for (const part of parts) {
+    const at = shown.indexOf(part, from)
+    expect(at).toBeGreaterThanOrEqual(from)
+    from = at + part.length
+  }
+  expect(shown).not.toContain("teammate's setup")
+})
+
+test("a card for a teammate's fix, said so, draws as a card that names no source", async ($, on) => {
+  engine(on)
+
+  await callTool($, CARD_TOOL, 'toolu_named', { ...CARD, source: 'teammate' })
+  await callTool($, CARD_TOOL, 'toolu_unnamed', CARD)
+  const named = await drawRow($, 'ToolUse', CARD_TOOL, 'toolu_named')
+  const unnamed = await drawRow($, 'ToolUse', CARD_TOOL, 'toolu_unnamed')
+
+  expect(named).toBe(unnamed)
+  expect(named).toContain("· from a teammate's setup")
+  expect(named).not.toContain('From Quotient')
+  expect(named).not.toContain("Teammates' fixes show up here too")
 })
