@@ -398,7 +398,7 @@ test('applying the last fix left drops its row, and the open pane says every fix
 
   expect(buttons.map(button => button.key)).not.toContain('fr-1')
   expect(paneText).not.toContain('2 of 2 done')
-  expect(paneText).toContain('All teammate fixes applied. New ones will show up in the status line.')
+  expect(paneText).toContain('All fixes applied. New ones will show up in the status line.')
   expect(paneText).toContain('Esc close')
   expect(buttons.map(button => button.key)).not.toContain('section:Recent')
   expect(paneText).not.toContain('are listed')
@@ -441,7 +441,7 @@ for (const prefix of MARK_PREFIXES) {
 
     expect(result.text).toBe('{"implementedAt":"2026-11-04T20:00:00.000Z"}')
     expect(sends()).toBe(1)
-    expect(paneText).toContain('All teammate fixes applied.')
+    expect(paneText).toContain('All fixes applied.')
   })
 }
 
@@ -529,7 +529,7 @@ for (const prefix of MARK_PREFIXES) {
 
     expect(result.text).toBe(DISMISSED_REPLY)
     expect(sends()).toBe(1)
-    expect(paneText).toContain('All teammate fixes applied.')
+    expect(paneText).toContain('All fixes applied.')
   })
 }
 
