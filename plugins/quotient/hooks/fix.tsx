@@ -57,6 +57,10 @@ const TRIAL_ENDED_THANKS_RESULT =
   "The thanks wasn't sent because your company's Quotient trial has ended. Tell the operator that in one line, then end your turn: don't retry or call any other quotient tool."
 const RECORDED_SHOWN =
   'The operator sees "Fix implemented" under your "✓ Applied." line. Now call fix_thanks with the same solutionId, and write nothing before it.'
+// What applying a fix from Quotient tells the model, since there's no
+// thank-you to offer.
+const RECORDED_BEFORE_CLOSING = 'The operator sees "Fix implemented" under your "✓ Applied." line.'
+const RECORDED_ENDS = `${RECORDED_BEFORE_CLOSING} End your turn without writing anything else.`
 const THANKS_OVER = 'The operator has answered. End your turn now: write nothing else.'
 // A note is typed as the question's free-text answer, which the dialog
 // offers below the options.
@@ -113,6 +117,10 @@ const OUTCOME_SCHEMA = {
     outcome: {
       enum: OUTCOMES,
       description: "applied once the edit is in place, skipped, or dismissed when the operator doesn't want it offered again",
+    },
+    source: {
+      enum: SOURCES,
+      description: "Who offers the fix, as fix_card was told: teammate, or quotient for a fix from Quotient. teammate when left out",
     },
   },
   required: ['solutionId', 'outcome'],
@@ -212,15 +220,16 @@ export function checkCard(input: Record<string, unknown>): Checked<FixCard> {
  */
 export function checkOutcome(
   input: Record<string, unknown>,
-): Checked<{ solutionId: string; outcome: (typeof OUTCOMES)[number] }> {
-  const { solutionId, outcome } = input
+): Checked<{ solutionId: string; outcome: (typeof OUTCOMES)[number]; source: (typeof SOURCES)[number] }> {
+  const { solutionId, outcome, source = 'teammate' } = input
   if (typeof solutionId !== 'string' || !PLAIN_ID.test(solutionId)) {
     return { error: 'solutionId: must be a solution id from frictions mine' }
   }
   if (!OUTCOMES.includes(outcome as (typeof OUTCOMES)[number])) {
     return { error: 'outcome: must be applied, skipped or dismissed' }
   }
-  return { value: { solutionId, outcome: outcome as (typeof OUTCOMES)[number] } }
+  if (!SOURCES.includes(source as (typeof SOURCES)[number])) return { error: 'source: must be teammate or quotient' }
+  return { value: { solutionId, outcome: outcome as (typeof OUTCOMES)[number], source: source as (typeof SOURCES)[number] } }
 }
 
 /**
@@ -445,7 +454,7 @@ async function answerOutcome(
 ): Promise<Answer> {
   const checked = checkOutcome(input)
   if (checked.error !== undefined) return { deny: checked.error }
-  const { solutionId, outcome } = checked.value
+  const { solutionId, outcome, source } = checked.value
   // While a fix picked in the pane is in progress, only that fix can be
   // recorded or skipped: a record can't be undone from the plugin.
   const picked = await read($, working)
@@ -497,12 +506,15 @@ async function answerOutcome(
     }
   }
   await update($, working, () => null)
-  await update($, thanksDue, () => ({ solutionId }))
+  // Nobody is thanked for a fix from Quotient.
+  if (source === 'teammate') await update($, thanksDue, () => ({ solutionId }))
   await show({ kind: 'implemented' })
   const count = await update($, implemented, current => current + 1)
   await showFixesStatus($, `${plural(count, 'fix', 'fixes')} implemented`)
   await refreshRows($)
-  return { result: RECORDED_SHOWN }
+  if (source === 'teammate') return { result: RECORDED_SHOWN }
+  const closing = await closingLine($)
+  return { result: closing === null ? RECORDED_ENDS : `${RECORDED_BEFORE_CLOSING} Write "${closing}" on its own line, then end your turn.` }
 }
 
 /**

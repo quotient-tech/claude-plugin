@@ -1429,3 +1429,37 @@ test("a card for a teammate's fix, said so, draws as a card that names no source
   expect(named).not.toContain('From Quotient')
   expect(named).not.toContain("Teammates' fixes show up here too")
 })
+
+test("applying Quotient's fix records it and offers no thank-you, pointing to the fixes still waiting", async ($, on) => {
+  const seen = engine(on)
+  const pane = await pickFix($)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied', source: 'quotient' })
+  const shown = await drawRow($, 'ToolUse', OUTCOME_TOOL, 'toolu_done')
+  const thanks = await callTool($, THANKS_TOOL, 'toolu_thanks', { solutionId: 's-1' })
+  await pane.unmount()
+
+  expect(seen.asked).toContain('mark_solution_implemented s-1')
+  expect(shown).toContain('Fix implemented')
+  expect(called.result).not.toContain('fix_thanks')
+  expect(called.result).toContain('Write "You have other fixes waiting. Run /list-fixes to see them." on its own line')
+  expect(thanks.deny).toMatch(/^solutionId: no thank-you is due/)
+})
+
+test("applying Quotient's last fix left ends the turn without a closing line", async ($, on) => {
+  engine(on, { isAllDoneAfter: true })
+  const pane = await pickFix($)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied', source: 'quotient' })
+  await pane.unmount()
+
+  expect(called.result).toBe('The operator sees "Fix implemented" under your "✓ Applied." line. End your turn without writing anything else.')
+})
+
+test('fix_outcome refuses a source other than a teammate or Quotient', async ($, on) => {
+  engine(on)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_bad', { solutionId: 's-1', outcome: 'applied', source: 'vendor' })
+
+  expect(called.deny).toMatch(/^source: must be teammate or quotient/)
+})
