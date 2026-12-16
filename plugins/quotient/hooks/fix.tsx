@@ -8,7 +8,7 @@ import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
 import type { FixCard, FixDrawn, FixInProgress, FrictionRow, StatusParts, ThanksDue } from '../types'
-import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, statusLine } from './state'
+import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, sourceArgs, statusLine } from './state'
 import { SUPPORT, plural, textError } from './text'
 
 // The elements the drawings use, which the terminal and the desktop app share.
@@ -337,8 +337,8 @@ async function sendThanks(
 }
 
 /**
- * Reads the frictions again so the pane drops a friction with no teammate
- * fix left to apply, keeping the rows it has when Quotient can't say.
+ * Reads the frictions again so the pane drops a friction with no fix left
+ * to apply, keeping the rows it has when Quotient can't say.
  *
  * @param $ - The engine
  */
@@ -347,10 +347,11 @@ async function refreshRows($: EngineInterface): Promise<void> {
   try {
     const server = await findServer($)
     if (server === null) return
+    const from = sourceArgs(await $.env.get('CLAUDE_CODE_REMOTE'))
     let cursor: string | null = null
     do {
       const page = readPage(
-        await $.mcp.call(server, 'list_my_frictions', cursor === null ? { format: 'rows' } : { format: 'rows', cursor }),
+        await $.mcp.call(server, 'list_my_frictions', { format: 'rows', ...from, ...(cursor === null ? {} : { cursor }) }),
       )
       if (page === null) {
         $.ui.log('quotient fix: list_my_frictions gave no usable page', { to: 'debug' })

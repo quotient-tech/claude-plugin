@@ -4,6 +4,7 @@ import type { TestBody } from 'claude-code/testing'
 import { countNewFixFrictions, fixStatusText, readFixPage } from '../hooks/fix-status'
 import { statusLine } from '../hooks/state'
 import { denial } from './fixtures/denial'
+import { quotientFix } from './fixtures/quotient-fixes'
 
 // Marker strings a fix's untrusted text carries, so a test can prove they
 // never leave the parser.
@@ -166,11 +167,20 @@ test('a reply that failed or is not the expected shape reads as nothing', () => 
  * @param opts.callDenied - The reason Claude Code denies every `list_my_frictions` call with
  * @param opts.stored - The frictions-to-fix part an earlier load of the mod stored
  * @param opts.isHeadless - Whether the session draws on no surface, as a `claude -p` run
+ * @param opts.env - Environment variables besides HOME
  * @returns What the mod called, showed and logged
  */
 function engine(
   on: On,
-  opts: { pages?: string[]; connect?: Connect; callFails?: boolean; callDenied?: string; stored?: string; isHeadless?: boolean } = {},
+  opts: {
+    pages?: string[]
+    connect?: Connect
+    callFails?: boolean
+    callDenied?: string
+    stored?: string
+    isHeadless?: boolean
+    env?: Record<string, string>
+  } = {},
 ) {
   const seen = {
     pages: opts.pages ?? [JSON.stringify({ frictions: [], nextCursor: null })],
@@ -179,7 +189,7 @@ function engine(
     status: [] as (string | undefined)[],
     logs: [] as { text: string; to: unknown }[],
   }
-  mock.env(on, { HOME: '/home/op' })
+  mock.env(on, { HOME: '/home/op', ...opts.env })
   on('mcp.connect', () => ({ value: opts.connect ?? { isConnected: true, server: SERVER } }))
   on('mcp.call', (_, e) => {
     seen.tools.push(e.tool)
@@ -235,14 +245,14 @@ function page(newFrictions: number, nextCursor: string | null = null): string {
   return JSON.stringify({ frictions: Array.from({ length: newFrictions }, () => friction([fix()])), nextCursor })
 }
 
-test('an interactive session shows the count from a json read of frictions with a teammate fix', async ($, on) => {
+test('an interactive session shows the count from a json read of frictions with no fix applied', async ($, on) => {
   const clock = mock.clock(on)
   const seen = engine(on, { pages: [page(3)] })
 
   await $.session.start(INTERACTIVE)
   await clock.settle()
 
-  expect(seen.lists).toEqual([{ server: SERVER, args: { format: 'json', status: 'withTeammateFix' } }])
+  expect(seen.lists).toEqual([{ server: SERVER, args: { format: 'json', status: 'open' } }])
   expect(seen.status).toEqual(['3 frictions to fix · run /list-fixes'])
 })
 
@@ -414,4 +424,26 @@ test('after a reload, the stored entry is drawn again without a read', async ($,
 
   expect(seen.lists).toEqual([])
   expect(seen.status).toEqual(['2 frictions to fix · run /list-fixes'])
+})
+
+test("in a cloud session, the read says so, so Quotient leaves out fixes for the operator's own computer", async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, { pages: [page(1)], env: { CLAUDE_CODE_REMOTE: 'true' } })
+
+  await $.session.start(INTERACTIVE)
+  await clock.settle()
+
+  expect(seen.lists).toEqual([{ server: SERVER, args: { format: 'json', status: 'open', source: 'cloud' } }])
+})
+
+test("a new fix from Quotient counts as a new fix, even on a friction with no teammate's fix", () => {
+  const page = readFixPage(reply([friction([quotientFix('s-q', 'repo')] as never)]))!
+  expect(countNewFixFrictions(page.frictions)).toBe(1)
+})
+
+test('a fix from Quotient the operator has seen or dismissed is not new', () => {
+  const seenFix = quotientFix('s-seen', 'repo', { viewedAt: SEEN })
+  const dismissedFix = quotientFix('s-dismissed', 'repo', { dismissedAt: SEEN })
+  const page = readFixPage(reply([friction([seenFix, dismissedFix] as never)]))!
+  expect(countNewFixFrictions(page.frictions)).toBe(0)
 })

@@ -86,6 +86,7 @@ const ALL_DONE_ROW: FrictionRow = {
  * @param opts.rowsDenied - Whether Claude Code denies every `list_my_frictions` read after the pane's first
  * @param opts.isAllDoneAfter - Whether every read after the first finds each fix implemented, so nothing is left to fix
  * @param opts.rowAfter - The row every read after the first finds, in place of the default ones
+ * @param opts.env - The session's environment variables
  * @returns The tools registered, the Quotient tools called (with a solution's
  *   id after a mark), the status lines set and the debug log's lines
  */
@@ -104,6 +105,7 @@ function engine(
     isNoneLeft?: boolean
     isAllDoneAfter?: boolean
     rowAfter?: FrictionRow
+    env?: Record<string, string>
   } = {},
 ) {
   rowsFail = false
@@ -118,7 +120,9 @@ function engine(
     opened: [] as Record<string, unknown>[],
     closed: [] as string[],
     debugged: [] as string[],
+    rowReads: [] as Record<string, unknown>[],
   }
+  mock.env(on, opts.env ?? {})
   const sends = [...(opts.sent ?? [])]
   const records = [...(opts.recorded ?? [])]
   const dismissals = [...(opts.dismissed ?? [])]
@@ -196,6 +200,7 @@ function engine(
       return { value: { content: [{ type: 'text', text: reply.text }], isError: reply.isError } }
     }
     seen.asked.push(e.tool)
+    seen.rowReads.push(e.args)
     if (opts.rowsDenied && rowReads > 0) return { deny: denial(e.server, e.tool) }
     if (rowsFail) {
       return { value: { content: [{ type: 'text', text: "Quotient couldn't complete this request" }], isError: true } }
@@ -418,7 +423,6 @@ const MARK_PREFIXES = ['mcp__plugin_quotient_agex__', 'mcp__claude_ai_Quotient__
  */
 function markAsModel(on: On, tool: string, reply: 'recorded' | 'error' | 'denied') {
   let sent = 0
-  mock.env(on, {})
   on('tool.check', () => ({ decision: 'allow' }))
   on('tool.call', { tool: tool as 'AskUserQuestion' }, () => {
     sent += 1
@@ -492,7 +496,6 @@ function dismissAsModel(
   action: 'dismiss' | 'restore' = 'dismiss',
 ) {
   let sent = 0
-  mock.env(on, {})
   on('tool.check', () => ({ decision: 'allow' }))
   on('tool.call', { tool: tool as 'AskUserQuestion' }, () => {
     sent += 1
@@ -1371,4 +1374,14 @@ test('a question answered for the operator while they were away counts as Skip, 
   expect(called.result).toBe(THANKS_OVER)
   expect(seen.thanks).toEqual([])
   expect(seen.toasts).toEqual([])
+})
+
+test("in a cloud session, reading the rows again after a fix is recorded says so, so Quotient leaves out fixes for the operator's own computer", async ($, on) => {
+  const seen = engine(on, { env: { CLAUDE_CODE_REMOTE: 'true' } })
+  const pane = await pickFix($)
+
+  await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied' })
+  await pane.unmount()
+
+  expect(seen.rowReads.at(-1)).toEqual({ format: 'rows', source: 'cloud' })
 })

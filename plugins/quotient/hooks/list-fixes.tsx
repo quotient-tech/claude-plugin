@@ -8,7 +8,7 @@ import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
 import type { FixInProgress, FrictionRow, FrictionView, SectionsShown, SolutionRow, TeammateTextMode } from '../types'
-import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, trialLabel } from './state'
+import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, sourceArgs, trialLabel } from './state'
 import { DENIED_HELP, plural, SUPPORT } from './text'
 import { IMPACT_LABELS, impactLabel } from './impact'
 
@@ -142,10 +142,11 @@ async function readRows(
   const server = await findServer($)
   if (server === null) return null
   const list: FrictionRow[] = []
+  const from = sourceArgs(await $.env.get('CLAUDE_CODE_REMOTE'))
   let endsAt: string | null = null
   let cursor: string | null = null
   do {
-    const result = await $.mcp.call(server, 'list_my_frictions', cursor === null ? { format: 'rows' } : { format: 'rows', cursor })
+    const result = await $.mcp.call(server, 'list_my_frictions', { format: 'rows', ...from, ...(cursor === null ? {} : { cursor }) })
     if (readTrialEnded(result) !== null) return TRIAL_ENDED
     const page = readPage(result)
     if (page === null) {
