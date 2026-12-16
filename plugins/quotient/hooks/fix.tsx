@@ -129,7 +129,7 @@ const thanksDue = atom({ plugin: 'quotient', key: 'thanksDue' } as const, null a
 let answeredWhileAway = false
 // Shared with list-fixes.tsx (rows, working) and setup.tsx (statusParts),
 // which declare them with the same keys and tags.
-const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-5' })
+const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-6' })
 const working = atom({ plugin: 'quotient', key: 'working' } as const, null as FixInProgress)
 const statusParts = atom(
   { plugin: 'quotient', key: 'statusParts' } as const,

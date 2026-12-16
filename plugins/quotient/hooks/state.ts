@@ -110,7 +110,9 @@ function isSolutions(value: unknown): value is SolutionRow[] {
         solution !== null &&
         typeof solution.id === 'string' &&
         typeof solution.found === 'string' &&
-        typeof solution.isImplemented === 'boolean',
+        typeof solution.isImplemented === 'boolean' &&
+        [undefined, 'teammate', 'quotient'].includes(solution.provider) &&
+        (solution.title === undefined || solution.title === null || typeof solution.title === 'string'),
     )
   )
 }

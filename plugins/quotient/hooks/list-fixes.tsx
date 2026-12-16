@@ -88,7 +88,7 @@ const KEEP = 'Keep it'
 // Change a tag when its value's fields change: it declines what an earlier
 // version stored, which outlives a reload. fix.tsx declares rows and working
 // too, with the same keys and tags.
-const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-5' })
+const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-6' })
 const view = atom({ plugin: 'quotient', key: 'view' } as const, null as FrictionView)
 // Reset each time the command lists the rows, so every section starts
 // expanded with its first few frictions.

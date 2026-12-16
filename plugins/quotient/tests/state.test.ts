@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { callFailure, errorText, readPage, readTrialEnded, trialLabel } from '../hooks/state'
+import { ROWS_PAGE, withoutProviders } from './fixtures/quotient-fixes'
 
 /**
  * An error shaped as Claude Code 2.1.296 and 2.1.317 reject `$.mcp.call`
@@ -233,5 +234,32 @@ const BAD_TRIAL_ENDS = [
 for (const { what, trialEndsAt } of BAD_TRIAL_ENDS) {
   test(`a rows page whose trial end is ${what} is not a page`, () => {
     expect(readPage(rowsReply({ trialEndsAt }))).toBeNull()
+  })
+}
+
+test("a rows page with Quotient's fixes keeps each fix's provider and title", () => {
+  const page = readPage(textReply(JSON.stringify(ROWS_PAGE), false))
+  expect(page?.frictions.map(row => row.solutions.map(({ provider, title }) => ({ provider, title })))).toEqual([
+    [{ provider: 'teammate', title: undefined }, { provider: 'quotient', title: "Quotient's repo fix" }],
+    [{ provider: 'quotient', title: 'Trim CLAUDE.md' }],
+  ])
+})
+
+test('a rows page from a Quotient without fix providers still reads', () => {
+  const page = readPage(textReply(JSON.stringify(withoutProviders(ROWS_PAGE)), false))
+  expect(page?.frictions.map(row => row.solutions.length)).toEqual([2, 1])
+})
+
+const BAD_SOLUTIONS = [
+  { what: "a provider of the operator's own", change: { provider: 'own' } },
+  { what: 'a provider Quotient never sends', change: { provider: 'vendor' } },
+  { what: 'a title that is not text', change: { title: 7 } },
+]
+
+for (const { what, change } of BAD_SOLUTIONS) {
+  test(`a rows page with a fix that has ${what} is not a page`, () => {
+    const [first, ...rest] = ROWS_PAGE.frictions
+    const bad = { ...first, solutions: [{ ...first.solutions[1], ...change }] }
+    expect(readPage(textReply(JSON.stringify({ ...ROWS_PAGE, frictions: [bad, ...rest] }), false))).toBeNull()
   })
 }
