@@ -259,7 +259,7 @@ const BAD_SOLUTIONS = [
 for (const { what, change } of BAD_SOLUTIONS) {
   test(`a rows page with a fix that has ${what} is not a page`, () => {
     const [first, ...rest] = ROWS_PAGE.frictions
-    const bad = { ...first, solutions: [{ ...first.solutions[1], ...change }] }
+    const bad = { ...first!, solutions: [{ ...first!.solutions[1], ...change }] }
     expect(readPage(textReply(JSON.stringify({ ...ROWS_PAGE, frictions: [bad, ...rest] }), false))).toBeNull()
   })
 }
