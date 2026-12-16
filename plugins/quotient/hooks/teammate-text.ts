@@ -73,7 +73,8 @@ export function checkNotice(
 }
 
 /**
- * Cuts each teammate's fix in a `list_my_frictions` reply down to `isOwn`,
+ * Cuts each fix that isn't the operator's own, a teammate's or Quotient's, in
+ * a `list_my_frictions` reply down to `provider` (when sent), `isOwn`,
  * `implementedAt` and `dismissedAt`, leaving the operator's own frictions and
  * fixes whole. A dismissed fix keeps its id too, so /quotient:dismissed can
  * restore it without reading what it says.
@@ -99,9 +100,14 @@ export function withoutTeammateText(text: string): string | null {
       ...(friction as Record<string, unknown>),
       solutions: solutions.map(solution => {
         if (typeof solution !== 'object' || solution === null) return null
-        const { id, isOwn, implementedAt, dismissedAt } = solution as Record<string, unknown>
+        const { id, provider, isOwn, implementedAt, dismissedAt } = solution as Record<string, unknown>
         if (isOwn === true) return solution
-        const cut = { isOwn: false, implementedAt: implementedAt ?? null, dismissedAt: dismissedAt ?? null }
+        const cut = {
+          ...(provider === 'teammate' || provider === 'quotient' ? { provider } : {}),
+          isOwn: false,
+          implementedAt: implementedAt ?? null,
+          dismissedAt: dismissedAt ?? null,
+        }
         return typeof dismissedAt === 'string' ? { id, ...cut } : cut
       }),
     }
