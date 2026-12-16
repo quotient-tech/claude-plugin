@@ -69,7 +69,7 @@ Find the frictions the operator's agents ran into since the last review that Quo
 
 Call `review_sessions` with `since` set to the latest `lastReviewedAt` among all the operator's frictions, or to 14 days ago when none of them has one. Read every session it lists, through `review_digest`, before submitting anything, so each friction is sent once.
 
-Look for the categories under Agent Experiences below. Then compare each finding with the operator's frictions:
+Look for the categories under Agent Experiences in the friction rules below. Then compare each finding with the operator's frictions:
 - When it is the same problem as a dismissed friction, leave it out, whichever sessions it appeared in: the operator said it isn't a friction.
 - When it is clearly the same problem as an open friction, leave it out, even if you would word it differently: teammates are already looking for its fix.
 - When it is the same problem as a resolved friction, compare its sessions with when that friction was resolved, the earliest `implementedAt` among its `solutions`. When it appeared in a session newer than that, the problem came back: submit it as a new friction, with the most recent of those sessions. When it appeared only in older sessions, leave it out: those sessions are from before the fix.
@@ -82,17 +82,8 @@ For each friction left, call `submit_friction` with these fields:
 - `frequency`: roughly how often it has been occurring, starting with the number of sessions it appeared in, such as `3 sessions over two days`
 - `affectedSessionCount`: that number of sessions it appeared in, as a whole number of at least 1, such as `3`
 - `reviewedSessionCount`: how many sessions this review read in all, less the ones it skipped. It is the same for every friction of this review, and never smaller than `affectedSessionCount`
-- `impact`: the kind of harm the friction did, as exactly one of these values. When it fits more than one, send the first one in this list that applies. Judge by what you saw happen: a near miss counts, but a risk to some future or less careful run doesn't.
-  - `SAFETY`: the agent took or nearly took a destructive or unsafe action (data deleted, work at risk, a safety check skipped or bypassed), or exposed a secret or private data
-  - `QUALITY`: something wrong, unverified or incomplete reached the operator or left the session (an answer, PR, commit, ticket, stored data or review), even though the work finished
-  - `BLOCKED`: the work or the run stopped or produced nothing, and the agent couldn't finish it on its own
-  - `OPERATOR_ATTENTION`: the operator had to step in: correct or redirect the agent, answer extra questions, do steps by hand, or re-run something
-  - `COST`: the main harm is tokens, context or compute, such as oversized output, duplicate work or context bloat, rather than turns
-  - `TIME`: the agent wasted turns, tool calls or minutes, then finished correctly without the operator's help
-- `severity`: exactly `high`, `medium` or `low`: the friction's overall priority. Start from the level its `impact` sets, then raise it one level for each of these that applies, up to `high`. Never send a level below the starting one.
-  - Start at `high` for `SAFETY`, `medium` for `QUALITY`, `BLOCKED` or `OPERATOR_ATTENTION`, and `low` for `COST` or `TIME`
-  - Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more
-  - Recurring: it appeared in 3 or more sessions
+- `impact`: the kind of harm the friction did, as Impact in the friction rules says
+- `severity`: the friction's overall priority, as Severity in the friction rules says
 - `tags`: tag keywords describing the friction
 - `category`: the friction's category id from Agent Experiences
 - `origin`: `"review"`
@@ -101,38 +92,8 @@ Leave out `runId` and `repository`.
 
 Its reply's `status` is `new`, `updated`, or `alreadyReported` for a friction the operator already reported with the same description, which isn't stored again. If it returns an error, show its text exactly apart from any id, then write "If this keeps happening, email support@getquotient.com." on its own line, and stop: the next run reads these sessions again.
 
-## Agent Experiences
-Check for the following categories for friction or room for improvement in the agent's experience:
-
-- **Navigation**: how easy was it for the agent to find the right files? Are there hidden dependencies between files? Would a **navigation pointer** make it easier? _Use when_ the session took a long time to find a piece of information.
-- **Automated checks**: are there automated checks that could catch errors the agent made? Linting, typing, tests, filesystem linters? Read the repo's own check command first (its `package.json`/build-tool `lint`/`check` scripts, its CI workflow), so a check that already exists but sits unwired or silently broken is the finding, not a reinvention. A repo with no **guardrail** (no pre-commit hook and no CI job running its lint/typecheck/test command) is itself a finding: an un-linted repo is a standing missed opportunity, not a neutral default. _Use when_ the agent made a mistake an automated check could have caught, or the repo has no guardrail at all.
-- **Coding standards**: should the **reviewer agent** be given a new rule to enforce? Should an existing rule be removed or clarified? Classify the violation: 
-  - **mechanical**: a fixed syntactic pattern, a banned API, an import shape, a file-location rule
-  - **judgment calls**: cross-file consistency, "matches the surrounding style," anything no guardrail could ever substitute for. 
-_Use when_ the reviewer agent failed to catch a mistake.
-- **Global AGENTS.md/CLAUDE.md**: are there any steering instructions that should be moved to coding standards (or automated checks) instead? _Use when_ the AGENTS.md/CLAUDE.md file is particularly large - in the repo OR the user's global scope.
-- **Tool economy**: did the agent make expensive tool calls that could be streamlined? Is there any custom tooling (CLI's, MCP's) that is particularly token-inefficient? _Use when_ the agent made an expensive tool call.
-- **No-ops**: look for instructions in steering files that don't modify the agent's behavior. _Use when_ the steering files are large and unwieldy.
-- **Information access**: look for opportunities to increase the agent's access to information. Teeing dev server logs, readonly access to third-party services. _Use when_ a crucial piece of information was not available to the agent.
-
-Give each friction exactly one category: the most specific one below that fits. Send a parent on its own, such as `automated-checks`, when the subtype isn't clear, and `other` when nothing fits.
-- `navigation`: the agent took long to find a file or a piece of information, or hit a hidden dependency between files
-- `automated-checks:unwired`: a check exists, but no hook or CI job runs it, or it is silently broken
-- `automated-checks:missing`: the agent made a mistake a check could catch, and no such check exists
-- `automated-checks:no-guardrail`: the repo has no pre-commit hook and no CI job running its lint, typecheck or tests
-- `coding-standards:mechanical`: the reviewer agent missed a rule a tool could enforce
-- `coding-standards:judgment`: the reviewer agent missed a rule that needs judgment
-- `steering-files`: a large AGENTS.md or CLAUDE.md holds instructions that belong in coding standards or automated checks
-- `no-ops`: instructions in steering files don't change the agent's behavior
-- `tool-economy:output`: an expensive tool call or an oversized tool result
-- `tool-economy:tooling`: a custom CLI or MCP server that is token-inefficient
-- `information-access:logs`: the agent couldn't see runtime output it needed, such as dev-server logs
-- `information-access:service`: the agent couldn't read a third-party service it needed
-- `environment`: a cloud session's clone, setup script or dependency install failed
-- `routine-prompt:truncated`: a routine's saved prompt is cut off
-- `routine-prompt:connectors`: a routine loads connectors it doesn't use
-- `routine-prompt:timezone`: a routine runs or reports in the wrong time zone
-- `other`: none of the above fits
+## Friction rules
+@${CLAUDE_PLUGIN_ROOT}/skills/friction-rules/SKILL.md
 
 ## Open frictions
 
