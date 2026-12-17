@@ -11,6 +11,10 @@ import { CONFIG_FOLDER, LOCKED_QUOTIENT_TOOLS, SETUP_SHELL_COMMANDS } from "../p
 import { SUPPORT } from "../plugins/quotient/hooks/text.ts";
 
 const PLUGIN = join(import.meta.dirname, "../plugins/quotient");
+// The one file that holds how a friction is judged, and the line a skill
+// imports it with. Claude Code inlines the file there as the skill loads.
+const RULES_SKILL = "friction-rules";
+const RULES_IMPORT = "@${CLAUDE_PLUGIN_ROOT}/skills/friction-rules/SKILL.md";
 
 /**
  * Reads one quotient skill.
@@ -19,6 +23,14 @@ const PLUGIN = join(import.meta.dirname, "../plugins/quotient");
  */
 function skill(name: string) {
   return readFrontmatter(join(PLUGIN, "skills", name, "SKILL.md"));
+}
+
+/**
+ * Reads the friction rules every skill and agent that judges a friction loads.
+ * @returns Their frontmatter and body.
+ */
+function frictionRules() {
+  return skill(RULES_SKILL);
 }
 
 /**
@@ -39,35 +51,15 @@ function bashRules(allowedTools = ""): string[] {
   return [...allowedTools.matchAll(/Bash\(([^)]*)\)/g)].map((m) => m[1]!);
 }
 
-/**
- * The severity rule's lines, in order, as both skills write them, so the same
- * evidence gets the same severity whichever skill rates it.
- * @param reach - What the skill reviews, as the recurring condition names it.
- * @returns The field's line, then its starting levels and raise conditions.
- */
-function severityRule(reach: string): string[] {
-  return [
-    "- `severity`: exactly `high`, `medium` or `low`: the friction's overall priority. Start from the level its `impact` sets, then raise it one level for each of these that applies, up to `high`. Never send a level below the starting one.",
-    "  - Start at `high` for `SAFETY`, `medium` for `QUALITY`, `BLOCKED` or `OPERATOR_ATTENTION`, and `low` for `COST` or `TIME`",
-    "  - Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more",
-    `  - Recurring: it appeared in 3 or more ${reach}`,
-  ];
-}
-
-/**
- * Checks that a skill's friction fields carry the severity rule word for word
- * and in order.
- * @param section - The part of the skill body that lists the friction fields.
- * @param reach - What the skill reviews, as the recurring condition names it.
- */
-function assertSeverityRule(section: string, reach: string): void {
-  let last = -1;
-  for (const line of severityRule(reach)) {
-    const at = section.indexOf(line);
-    assert.ok(at > last, `severity rule line is missing, reworded or out of order: ${line}`);
-    last = at;
-  }
-}
+// The severity rule's lines, in order, so the same evidence gets the same
+// severity whichever skill rates it.
+const SEVERITY_RULE = [
+  "## Severity",
+  "Send `severity` as exactly `high`, `medium` or `low`: the friction's overall priority. Start from the level its `impact` sets, then raise it one level for each of these that applies, up to `high`. Never send a level below the starting one.",
+  "- Start at `high` for `SAFETY`, `medium` for `QUALITY`, `BLOCKED` or `OPERATOR_ATTENTION`, and `low` for `COST` or `TIME`",
+  "- Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more",
+  "- Recurring: it appeared in 3 or more sessions or routine runs",
+].join("\n");
 
 // Quotient's FrictionImpact values, in the order an agent tries them, each
 // with when to pick it.
@@ -81,28 +73,19 @@ const IMPACT_CATEGORIES: [string, string][] = [
 ];
 
 /**
- * Checks that a skill's submit_friction fields send `impact` as exactly one
- * FrictionImpact value, picked by the shared order and near-miss rule, and
- * ask for the cost and reach at the end of `description` instead.
+ * Checks that a skill's friction fields take `impact` and `severity` from the
+ * friction rules, and ask for the cost and reach at the end of `description`.
  * @param section - The part of the skill body that lists the friction fields.
  * @param reach - What the skill reviews, as the description names it.
  */
-function assertImpactCategories(section: string, reach: string): void {
+function assertImpactAndSeverityFromRules(section: string, reach: string): void {
   assert.ok(!section.includes("blast-radius"), "impact still asks for freeform blast radius");
   assert.ok(
     section.includes(`- \`description\`: the friction in 1-2 sentences. End with what it cost and which ${reach} it reaches`),
     "description doesn't ask for the cost and reach",
   );
-  assert.ok(section.includes("- `impact`: the kind of harm the friction did, as exactly one of these values."));
-  assert.ok(section.includes("When it fits more than one, send the first one in this list that applies."));
-  assert.ok(section.includes("Judge by what you saw happen: a near miss counts, but a risk to some future or less careful run doesn't."));
-  let last = -1;
-  for (const [value, pickWhen] of IMPACT_CATEGORIES) {
-    const at = section.indexOf(`  - \`${value}\`: ${pickWhen}`);
-    assert.ok(at > last, `${value} is missing, reworded or out of order`);
-    last = at;
-  }
-  assert.ok(!section.includes("`OTHER`"), "there is no OTHER category");
+  assert.ok(section.includes("- `impact`: the kind of harm the friction did, as Impact in the friction rules says\n"));
+  assert.ok(section.includes("- `severity`: the friction's overall priority, as Severity in the friction rules says\n"));
 }
 
 // The plugin's own server, and the claude.ai connector a cloud session reaches
@@ -162,7 +145,7 @@ const TEAMMATE_RULES = [
 const SENDS_TEAMMATE_TEXT = ["find-solutions", "review-frictions", "setup"];
 
 test("every skill under plugins/quotient/skills is checked here", () => {
-  assert.deepEqual(readdirSync(join(PLUGIN, "skills")).sort(), Object.keys(SKILL_TOOLS).sort());
+  assert.deepEqual(readdirSync(join(PLUGIN, "skills")).sort(), [...Object.keys(SKILL_TOOLS), RULES_SKILL].sort());
 });
 
 // An unquoted value that holds ": " isn't valid YAML, so Claude Code can't read
@@ -250,7 +233,7 @@ for (const [name, tools] of Object.entries(SKILL_TOOLS)) {
   });
 
   test(`${name}: has no dry-run wording and runs no script of the plugin's`, () => {
-    assert.ok(!/dry run|Mode:|CLAUDE_PLUGIN_ROOT|\bbin\//i.test(body));
+    assert.ok(!/dry run|Mode:|CLAUDE_PLUGIN_ROOT|\bbin\//i.test(body.replace(`\n${RULES_IMPORT}\n`, "\n")));
   });
 
   // Claude Code runs !`...` only after a space or at a line's start. After a
@@ -659,7 +642,7 @@ test("setup: starts or resumes the run before the long analysis starts", () => {
 
 test("setup: sends each batch's frictions in one submit_frictions call, each friction with submit_friction's fields", () => {
   const { body } = skill("setup");
-  const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
+  const section = body.slice(body.indexOf("## Friction\n"), body.indexOf("## What teammates see"));
   for (const field of ["runId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin"]) {
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
@@ -683,7 +666,7 @@ test("setup: splits a batch of more than 100 frictions into several calls", () =
 // only the reply's order ties to the friction sent.
 test("setup: reads submit_frictions' reply by position, keeps each friction's id, and drops refused frictions", () => {
   const { body } = skill("setup");
-  const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
+  const section = body.slice(body.indexOf("## Friction\n"), body.indexOf("## What teammates see"));
   assert.match(section, /one entry per friction, in the order you sent them: the first entry is the first friction's/);
   assert.match(section, /`new` or `updated`, with the friction's `frictionId`: keep it, to update that friction from a later batch/);
   assert.match(section, /`alreadyReported` for a friction you'd already reported elsewhere, which isn't stored again/);
@@ -694,15 +677,15 @@ test("setup: reads submit_frictions' reply by position, keeps each friction's id
 // update sent with only the fields that changed is refused, and then dropped.
 test("setup: sends an update to a friction with every field, as well as its frictionId", () => {
   const { body } = skill("setup");
-  const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
+  const section = body.slice(body.indexOf("## Friction\n"), body.indexOf("## What teammates see"));
   assert.match(section, /An update to a friction already submitted carries every field above, as a new one does, and its `frictionId`\./);
 });
 
 // Severity counts the sessions a friction appeared in, which an update raises.
 test("setup: rates an updated friction's severity again with its new count", () => {
   const { body } = skill("setup");
-  const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
-  assert.ok(section.includes("Rate its `severity` again by the rule above, with its new `affectedSessionCount`."));
+  const section = body.slice(body.indexOf("## Friction\n"), body.indexOf("## What teammates see"));
+  assert.ok(section.includes("Rate its `severity` again by Severity in the friction rules, with its new `affectedSessionCount`."));
 });
 
 // A reviewer sees one batch, so it can't count a friction's sessions across
@@ -720,7 +703,7 @@ test("setup: sends the batch's remaining calls, then records progress, when Quot
   const { body } = skill("setup");
   assert.match(body, /If any of these tools returns an error, show its text exactly apart from any id, then write .* on its own line, and stop/);
   assert.match(body, /The one exception is the `submit_frictions` error the Friction section describes/);
-  const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
+  const section = body.slice(body.indexOf("## Friction\n"), body.indexOf("## What teammates see"));
   assert.match(
     section,
     /When Quotient refuses every friction in the call, it replies with an error that lists each friction's reason\. Don't send them again, and don't stop: send the batch's remaining calls, if any, then go on to `record_setup_progress`\./,
@@ -731,7 +714,7 @@ test("setup: sends the batch's remaining calls, then records progress, when Quot
 // numbered from 0 as privateText walks the array.
 test("setup: rewrites the friction quotient's privacy check names, counting from 0, and sends the whole call again", () => {
   const { body } = skill("setup");
-  const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
+  const section = body.slice(body.indexOf("## Friction\n"), body.indexOf("## What teammates see"));
   assert.match(section, /it names the field, such as `frictions\[2\]\.description`\. Friction numbers start at 0, so that is the third friction\./);
   assert.match(section, /Rewrite that field and send the whole call again: nothing in it was sent\./);
 });
@@ -756,14 +739,10 @@ test("setup: after each batch, sends its frictions in one call, then records its
   );
 });
 
-test("setup: sends impact as one category, and puts the cost and reach in the description", () => {
+test("setup: takes impact and severity from the friction rules, and puts the cost and reach in the description", () => {
   const { body } = skill("setup");
-  assertImpactCategories(body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see")), "sessions or routines");
-});
-
-test("setup: rates severity by the shared rule, from impact, cost each time and recurrence", () => {
-  const { body } = skill("setup");
-  assertSeverityRule(body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see")), "sessions or routine runs");
+  assertImpactAndSeverityFromRules(body.slice(body.indexOf("## Friction\n"), body.indexOf("## What teammates see")), "sessions or routines");
+  assert.ok(body.includes("Rate its `severity` again by Severity in the friction rules, with its new `affectedSessionCount`."));
 });
 
 test("setup: sends a short title with each friction, and shows titles in the summary", () => {
@@ -853,7 +832,7 @@ test("setup: shows the start message once the routines are listed, then stays qu
 // routines there; quotient refuses it, and the skill mustn't wait on them.
 test("setup: in a cloud session, reviews only this session and reads no cloud routine runs", () => {
   const { body } = skill("setup");
-  const goal = body.slice(body.indexOf("## Goal"), body.indexOf("## Agent Experiences"));
+  const goal = body.slice(body.indexOf("## Goal"), body.indexOf("## Friction rules"));
   assert.match(goal, /In a cloud session, review only this session/);
   assert.ok(!goal.includes("review it and the cloud routine runs"), "the goal still sends a cloud session to the routine runs");
   const routines = body.slice(body.indexOf("## Cloud routines"), body.indexOf("## Start message"));
@@ -950,7 +929,7 @@ test("setup: records each friction it leaves out, after every batch", () => {
 // both fields are written in a shape it can read.
 test("setup: writes severity as high, medium or low, and frequency starting with its session count", () => {
   const { body } = skill("setup");
-  assert.match(body, /- `severity`: exactly `high`, `medium` or `low`/);
+  assert.match(frictionRules().body, /Send `severity` as exactly `high`, `medium` or `low`/);
   assert.match(body, /- `frequency`: .*starting with the number of sessions or routine runs/);
 });
 
@@ -992,12 +971,6 @@ function section(body: string, heading: string): string {
   return body.slice(start, next === -1 ? undefined : next).trimEnd();
 }
 
-// The main agent would otherwise write the categories out for every reviewer
-// it starts, which is slow output; the agent file carries its own copy.
-test("setup-reviewer: carries the setup skill's Agent Experiences section word for word", () => {
-  const reviewer = readFrontmatter(join(PLUGIN, "agents", "setup-reviewer.md")).body;
-  assert.equal(section(reviewer, "## Agent Experiences"), section(skill("setup").body, "## Agent Experiences"));
-});
 
 // Quotient's server keeps the same list, plus each parent on its own, such as
 // `automated-checks`, and stores any other value as no category.
@@ -1022,11 +995,78 @@ const FRICTION_CATEGORIES = [
 ];
 
 test("Agent Experiences: names exactly the friction categories Quotient keeps, one per friction", () => {
-  const experiences = section(skill("setup").body, "## Agent Experiences");
+  const experiences = section(frictionRules().body, "## Agent Experiences");
   const ids = [...experiences.matchAll(/^- `([^`]+)`:/gm)].map((m) => m[1]);
   assert.deepEqual(ids, FRICTION_CATEGORIES);
   assert.match(experiences, /Give each friction exactly one category: the most specific one below that fits/);
   assert.match(experiences, /Send a parent on its own, such as `automated-checks`, when the subtype isn't clear, and `other` when nothing fits/);
+});
+
+test("friction rules: carry a whole-number version a client can read", () => {
+  const raw = readFileSync(join(PLUGIN, "skills", RULES_SKILL, "SKILL.md"), "utf8");
+  const frontmatter = raw.split("\n---\n")[0] ?? "";
+  assert.match(frontmatter, /\nmetadata:\n  version: [1-9]\d*\n?$/);
+});
+
+// Claude Code shows a model-invocable skill in every session's skill list, so
+// the rules say who loads them, and nobody can run them as a command.
+test("friction rules: aren't a command, and say who loads them", () => {
+  const { data } = frictionRules();
+  assert.equal(data.name, RULES_SKILL);
+  assert.equal(data["user-invocable"], "false");
+  assert.ok(data["disable-model-invocation"] === undefined, "an agent can't preload a skill the model can't invoke");
+  assert.ok(data["allowed-tools"] === undefined, "the rules call no tool");
+});
+
+test("friction rules: rate impact in a fixed order, judged by what happened", () => {
+  const impact = section(frictionRules().body, "## Impact");
+  assert.ok(impact.includes("Send `impact` as exactly one of these values: the kind of harm the friction did."));
+  assert.ok(impact.includes("When it fits more than one, send the first one in this list that applies."));
+  assert.ok(impact.includes("Judge by what you saw happen: a near miss counts, but a risk to some future or less careful run doesn't."));
+  const values = [...impact.matchAll(/^- `([A-Z_]+)`: (.*)$/gm)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(values, IMPACT_CATEGORIES);
+});
+
+test("friction rules: rate severity from impact, cost each time and recurrence", () => {
+  assert.equal(section(frictionRules().body, "## Severity"), SEVERITY_RULE);
+});
+
+// setup and review-frictions judge frictions alike because both load the one
+// file, which Claude Code inlines where the import line stands.
+for (const name of ["setup", "review-frictions"]) {
+  test(`${name}: loads the friction rules from the one shared file`, () => {
+    const { body } = skill(name);
+    assert.ok(body.includes(`\n## Friction rules\n${RULES_IMPORT}\n`), "the import line is missing or moved");
+    assert.equal(body.split(RULES_IMPORT).length - 1, 1);
+  });
+}
+
+// An agent's own file can't import one, so the reviewer preloads the rules
+// as a skill. The main agent would otherwise write them out for every reviewer.
+test("setup-reviewer: preloads the friction rules", () => {
+  const raw = readFileSync(join(PLUGIN, "agents", "setup-reviewer.md"), "utf8");
+  const frontmatter = raw.split("\n---\n")[0] ?? "";
+  assert.match(frontmatter, /\nskills:\n  - quotient:friction-rules$/);
+});
+
+// A copy drifts from the shared file as soon as one of them changes. Every
+// line of the rules longer than a short label belongs to the rules file alone.
+test("no skill or agent copies a line of the friction rules", () => {
+  const lines = frictionRules()
+    .body.split("\n")
+    .map((line) => line.replace(/^\s*-\s*/, "").trim())
+    .filter((line) => line.length >= 40);
+  assert.ok(lines.length > 20, "too few rule lines to check");
+  const files = [
+    ...readdirSync(join(PLUGIN, "skills"))
+      .filter((name) => name !== RULES_SKILL)
+      .map((name) => join(PLUGIN, "skills", name, "SKILL.md")),
+    ...readdirSync(join(PLUGIN, "agents")).map((name) => join(PLUGIN, "agents", name)),
+  ];
+  for (const file of files) {
+    const text = readFileSync(file, "utf8");
+    for (const line of lines) assert.ok(!text.includes(line), `${file} copies a friction rule: ${line.slice(0, 80)}`);
+  }
 });
 
 test("setup: hands each batch to a setup-reviewer, at most 16 at once, and writes what they report itself", () => {
@@ -1082,7 +1122,7 @@ test("setup: fills the summary's fields with new frictions, what's working and w
   // An update may change a friction's severity, and remainingHigh counts the stored values.
   assert.match(section, /`severity` \(the value you last sent in `submit_frictions` for that friction\)/);
   // A resumed session didn't send the frictions found before the resume, so it shows what Quotient stored.
-  assert.ok(section.includes("For a friction in `frictionsInRun` that this session hasn't sent, take each field from `frictionsInRun` instead: `severity` is its `severity`, or, when that is `other`, the level the Friction section's rule gives its `impact` and session count; `description` is its `title`, or its `description` when the title is null; `impact` is its `impact`; and `sessions` is its `affectedSessionCount`, or the count at the start of its `frequency` when that is null."));
+  assert.ok(section.includes("For a friction in `frictionsInRun` that this session hasn't sent, take each field from `frictionsInRun` instead: `severity` is its `severity`, or, when that is `other`, the level Severity in the friction rules gives its `impact` and session count; `description` is its `title`, or its `description` when the title is null; `impact` is its `impact`; and `sessions` is its `affectedSessionCount`, or the count at the start of its `frequency` when that is null."));
   // counts holds stored severities, so a friction rated high from a stored `other` was never in it.
   assert.match(section, /- `remainingHigh`: the `counts` high number minus the frictions in `top` that Quotient stored as high, never one whose stored `severity` is `other`/);
   assert.match(section, /- `inCommon`: one or two sentences on what the top frictions have in common, and only what's true of them/);
@@ -1261,7 +1301,7 @@ test("review-frictions: looks for new frictions before reviewing the open ones",
 
 test("review-frictions: reads sessions since the latest review, at most 14 days back, and all of them before submitting", () => {
   const { body } = skill("review-frictions");
-  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
+  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
   assert.match(section, /Call `review_sessions` with `since` set to the latest `lastReviewedAt` among all the operator's frictions, or to 14 days ago when none of them has one/);
   assert.match(section, /Read every session it lists, through `review_digest`, before submitting anything, so each friction is sent once/);
 });
@@ -1270,14 +1310,14 @@ test("review-frictions: reads sessions since the latest review, at most 14 days 
 // command to tell, since a daily run has no Bash.
 test("review-frictions: skips the search for new frictions in a cloud session", () => {
   const { body } = skill("review-frictions");
-  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
+  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
   assert.match(section, /In a Claude Code cloud session, skip this section/);
 });
 
 test("review-frictions: never reviews a dismissed friction, and never sends one again", () => {
   const { body } = skill("review-frictions");
   assert.match(body, /A friction with a `dismissedAt` is \*\*dismissed\*\*: the operator said it isn't a friction, so this review never reviews it, and never sends it again/);
-  const scan = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
+  const scan = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
   assert.match(scan, /When it is the same problem as a dismissed friction, leave it out, whichever sessions it appeared in/);
   const open = body.slice(body.indexOf("## Open frictions"), body.indexOf("## Goal"));
   assert.match(open, /leaving out any with a `dismissedAt`/);
@@ -1285,7 +1325,7 @@ test("review-frictions: never reviews a dismissed friction, and never sends one 
 
 test("review-frictions: leaves out a finding that matches an open friction, and sends one that came back as new", () => {
   const { body } = skill("review-frictions");
-  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
+  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
   assert.match(section, /When it is clearly the same problem as an open friction, leave it out/);
   assert.match(section, /When you aren't sure it's the same problem, submit it/);
 });
@@ -1294,7 +1334,7 @@ test("review-frictions: leaves out a finding that matches an open friction, and 
 // a session from before the fix would read as the friction coming back.
 test("review-frictions: sends a match with a resolved friction only when it appeared after the fix", () => {
   const { body } = skill("review-frictions");
-  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
+  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
   assert.match(section, /when that friction was resolved, the earliest `implementedAt` among its `solutions`/);
   assert.match(section, /When it appeared in a session newer than that, the problem came back: submit it as a new friction, with the most recent of those sessions/);
   assert.match(section, /When it appeared only in older sessions, leave it out: those sessions are from before the fix/);
@@ -1302,7 +1342,7 @@ test("review-frictions: sends a match with a resolved friction only when it appe
 
 test("review-frictions: submits each new friction in submit_friction's shape, from its most recent session", () => {
   const { body } = skill("review-frictions");
-  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences"));
+  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
   for (const field of ["sessionId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin"]) {
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
@@ -1314,26 +1354,9 @@ test("review-frictions: submits each new friction in submit_friction's shape, fr
   assert.match(section, /Say what goes wrong, not the fix/);
 });
 
-test("review-frictions: sends impact as one category, and puts the cost and reach in the description", () => {
+test("review-frictions: takes impact and severity from the friction rules, and puts the cost and reach in the description", () => {
   const { body } = skill("review-frictions");
-  assertImpactCategories(body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences")), "sessions");
-});
-
-test("review-frictions: rates severity by the shared rule, from impact, cost each time and recurrence", () => {
-  const { body } = skill("review-frictions");
-  assertSeverityRule(body.slice(body.indexOf("## New frictions"), body.indexOf("## Agent Experiences")), "sessions");
-});
-
-// setup and the review look for the same kinds of friction, so the two lists
-// can't drift apart.
-test("review-frictions: looks for the same Agent Experiences categories as setup", () => {
-  const section = (name: string) => {
-    const { body } = skill(name);
-    const start = body.indexOf("## Agent Experiences");
-    assert.ok(start !== -1, `${name} has no Agent Experiences section`);
-    return body.slice(start, body.indexOf("\n## ", start + 1));
-  };
-  assert.equal(section("review-frictions"), section("setup"));
+  assertImpactAndSeverityFromRules(body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules")), "sessions");
 });
 
 test("review-frictions: the summary counts the new frictions and lists them by title", () => {
@@ -1604,6 +1627,7 @@ test("the skills write the support sentence in every step the spec lists", () =>
     "find-solutions": 2,
     "fix-friction": 4,
     "list-fixes": 2,
+    "friction-rules": 0,
     "review-frictions": 4,
     setup: 1,
   });

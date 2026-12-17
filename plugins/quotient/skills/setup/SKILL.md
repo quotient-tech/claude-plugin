@@ -60,38 +60,8 @@ Skip these sessions under `~/.claude/projects/`:
 
 Read or search one project folder at a time, never `~/.claude/projects/` as a whole. When quotient refuses a transcript because it holds teammates' fixes, skip that session.
 
-## Agent Experiences
-Check for the following categories for friction or room for improvement in the agent's experience:
-
-- **Navigation**: how easy was it for the agent to find the right files? Are there hidden dependencies between files? Would a **navigation pointer** make it easier? _Use when_ the session took a long time to find a piece of information.
-- **Automated checks**: are there automated checks that could catch errors the agent made? Linting, typing, tests, filesystem linters? Read the repo's own check command first (its `package.json`/build-tool `lint`/`check` scripts, its CI workflow), so a check that already exists but sits unwired or silently broken is the finding, not a reinvention. A repo with no **guardrail** (no pre-commit hook and no CI job running its lint/typecheck/test command) is itself a finding: an un-linted repo is a standing missed opportunity, not a neutral default. _Use when_ the agent made a mistake an automated check could have caught, or the repo has no guardrail at all.
-- **Coding standards**: should the **reviewer agent** be given a new rule to enforce? Should an existing rule be removed or clarified? Classify the violation: 
-  - **mechanical**: a fixed syntactic pattern, a banned API, an import shape, a file-location rule
-  - **judgment calls**: cross-file consistency, "matches the surrounding style," anything no guardrail could ever substitute for. 
-_Use when_ the reviewer agent failed to catch a mistake.
-- **Global AGENTS.md/CLAUDE.md**: are there any steering instructions that should be moved to coding standards (or automated checks) instead? _Use when_ the AGENTS.md/CLAUDE.md file is particularly large - in the repo OR the user's global scope.
-- **Tool economy**: did the agent make expensive tool calls that could be streamlined? Is there any custom tooling (CLI's, MCP's) that is particularly token-inefficient? _Use when_ the agent made an expensive tool call.
-- **No-ops**: look for instructions in steering files that don't modify the agent's behavior. _Use when_ the steering files are large and unwieldy.
-- **Information access**: look for opportunities to increase the agent's access to information. Teeing dev server logs, readonly access to third-party services. _Use when_ a crucial piece of information was not available to the agent.
-
-Give each friction exactly one category: the most specific one below that fits. Send a parent on its own, such as `automated-checks`, when the subtype isn't clear, and `other` when nothing fits.
-- `navigation`: the agent took long to find a file or a piece of information, or hit a hidden dependency between files
-- `automated-checks:unwired`: a check exists, but no hook or CI job runs it, or it is silently broken
-- `automated-checks:missing`: the agent made a mistake a check could catch, and no such check exists
-- `automated-checks:no-guardrail`: the repo has no pre-commit hook and no CI job running its lint, typecheck or tests
-- `coding-standards:mechanical`: the reviewer agent missed a rule a tool could enforce
-- `coding-standards:judgment`: the reviewer agent missed a rule that needs judgment
-- `steering-files`: a large AGENTS.md or CLAUDE.md holds instructions that belong in coding standards or automated checks
-- `no-ops`: instructions in steering files don't change the agent's behavior
-- `tool-economy:output`: an expensive tool call or an oversized tool result
-- `tool-economy:tooling`: a custom CLI or MCP server that is token-inefficient
-- `information-access:logs`: the agent couldn't see runtime output it needed, such as dev-server logs
-- `information-access:service`: the agent couldn't read a third-party service it needed
-- `environment`: a cloud session's clone, setup script or dependency install failed
-- `routine-prompt:truncated`: a routine's saved prompt is cut off
-- `routine-prompt:connectors`: a routine loads connectors it doesn't use
-- `routine-prompt:timezone`: a routine runs or reports in the wrong time zone
-- `other`: none of the above fits
+## Friction rules
+@${CLAUDE_PLUGIN_ROOT}/skills/friction-rules/SKILL.md
 
 ## Cloud routines
 In a cloud session, skip this section.
@@ -141,7 +111,7 @@ Before submitting a friction, compare it with the run's `reportedFrictions`. Lea
 
 When `setup_start`'s reply lists batches, review exactly those, in that order, then the routine runs you sampled and the cloud sessions you read. Call `mcp__quotient__setup_digest` with each source's name, as the batch gives it, and review its digest: the prompts, errors, refusals, interrupts, repeated calls and large results, each with its transcript line. Then cite evidence from the digest, by its line numbers and short quotes. Never read a transcript itself, not even a few lines to check evidence: its lines run to tens of thousands of tokens. Don't list, count or search the projects folder yourself. The list already leaves out the sessions you skip, the sources this run has recorded, all but the latest runs of each recurring automated job (about the square root of its run count, from 3 to 15), and the sessions that hold teammates' fixes. Without that list, choose the batches yourself as below.
 
-Review sources in small batches of at most 10 sessions or routine runs. Hand each batch of local sessions to its own subagent with the Agent tool, `subagent_type: "quotient:setup-reviewer"`, at most 16 running at once. Its prompt gives the batch's sources by name, each with its folder, and the titles of the frictions this run has submitted and of its `reportedFrictions`. The reviewer already has the Agent Experiences section above, so don't repeat it. When there's only one batch, review it yourself. Review the routine runs you sampled and the cloud sessions you read yourself, since a subagent can't fetch their logs. Without that agent type, review a batch yourself or hand batches to subagents, several at a time. The review subagents only report back. For each source, they give its id (a session's transcript file name without `.jsonl`, or a routine run's id), the frictions they found, each with its category id, evidence and what each occurrence cost, and anything that clearly worked well for the agent, with evidence. A friction that is the same problem as one of the titles they were given comes marked `matches: <title>`. They never submit frictions or record progress. Set each friction's `impact` and `severity` yourself, from their reports and the run's counts. Keep what worked well for the summary: it's never sent to Quotient.
+Review sources in small batches of at most 10 sessions or routine runs. Hand each batch of local sessions to its own subagent with the Agent tool, `subagent_type: "quotient:setup-reviewer"`, at most 16 running at once. Its prompt gives the batch's sources by name, each with its folder, and the titles of the frictions this run has submitted and of its `reportedFrictions`. The reviewer already has the friction rules, so don't repeat them. When there's only one batch, review it yourself. Review the routine runs you sampled and the cloud sessions you read yourself, since a subagent can't fetch their logs. Without that agent type, review a batch yourself or hand batches to subagents, several at a time. The review subagents only report back. For each source, they give its id (a session's transcript file name without `.jsonl`, or a routine run's id), the frictions they found, each with its category id, evidence and what each occurrence cost, and anything that clearly worked well for the agent, with evidence. A friction that is the same problem as one of the titles they were given comes marked `matches: <title>`. They never submit frictions or record progress. Set each friction's `impact` and `severity` yourself, from their reports and the run's counts. Keep what worked well for the summary: it's never sent to Quotient.
 
 As soon as a batch is done, start the next waiting batch's reviewer, if any, then, before waiting on another:
 1. Send all its frictions to `submit_frictions`, in one call, or several of up to 100 when it found more: each new friction, and for one already submitted, its `frictionId`, to update the matching friction already submitted (its frequency, `affectedSessionCount`, impact and severity, and `reviewedSessionCount` set to this run's total). When it found none, skip the call.
@@ -161,22 +131,13 @@ Send each batch's frictions in one call to `submit_frictions`, with them as `fri
 - `frequency`: roughly how often it has been occurring, starting with the number of sessions or routine runs it appeared in, such as `9 sessions over two weeks`
 - `affectedSessionCount`: that number of sessions and routine runs it appeared in, as a whole number of at least 1, such as `9`
 - `reviewedSessionCount`: how many sessions, automated runs, cloud routine runs and cloud sessions this setup reviews in all: the sum of the counts in the start message. It is the same for every friction of a run, and never smaller than `affectedSessionCount`
-- `impact`: the kind of harm the friction did, as exactly one of these values. When it fits more than one, send the first one in this list that applies. Judge by what you saw happen: a near miss counts, but a risk to some future or less careful run doesn't.
-  - `SAFETY`: the agent took or nearly took a destructive or unsafe action (data deleted, work at risk, a safety check skipped or bypassed), or exposed a secret or private data
-  - `QUALITY`: something wrong, unverified or incomplete reached the operator or left the session (an answer, PR, commit, ticket, stored data or review), even though the work finished
-  - `BLOCKED`: the work or the run stopped or produced nothing, and the agent couldn't finish it on its own
-  - `OPERATOR_ATTENTION`: the operator had to step in: correct or redirect the agent, answer extra questions, do steps by hand, or re-run something
-  - `COST`: the main harm is tokens, context or compute, such as oversized output, duplicate work or context bloat, rather than turns
-  - `TIME`: the agent wasted turns, tool calls or minutes, then finished correctly without the operator's help
-- `severity`: exactly `high`, `medium` or `low`: the friction's overall priority. Start from the level its `impact` sets, then raise it one level for each of these that applies, up to `high`. Never send a level below the starting one.
-  - Start at `high` for `SAFETY`, `medium` for `QUALITY`, `BLOCKED` or `OPERATOR_ATTENTION`, and `low` for `COST` or `TIME`
-  - Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more
-  - Recurring: it appeared in 3 or more sessions or routine runs
+- `impact`: the kind of harm the friction did, as Impact in the friction rules says
+- `severity`: the friction's overall priority, as Severity in the friction rules says
 - `tags`: tag keywords describing the friction
 - `category`: the friction's category id from Agent Experiences: the one its setup reviewer reported, or, for any source you reviewed yourself, your own
 - `origin`: `"setup"`
 
-An update to a friction already submitted carries every field above, as a new one does, and its `frictionId`. Rate its `severity` again by the rule above, with its new `affectedSessionCount`.
+An update to a friction already submitted carries every field above, as a new one does, and its `frictionId`. Rate its `severity` again by Severity in the friction rules, with its new `affectedSessionCount`.
 
 Locally, leave `repository` out: the sessions come from many repos. In a cloud session, also send `repository`: run `git remote get-url origin` and send the repository as `owner/name`.
 
@@ -211,7 +172,7 @@ If quotient refuses a call because its text holds one of these, rewrite that fie
 Call quotient's `setup_summary` tool once with these fields, then end your turn without writing anything else. Each piece of text it takes (every `working` item, every `top` description and `inCommon`) is at most 200 characters, counting an emoji as 2 or more:
 - `frictions`: `finish_setup_run`'s `newCount`.
 - `working`: up to three things the subagents reported working well, each backed by their evidence, as a list of text. Give fewer when that's all there is, and none when there's none.
-- `top`: one row for each of the three frictions submitted in this run that cost the agents the most time or happened most often, each with `severity` (the value you last sent in `submit_frictions` for that friction), `description` (the friction's `title`, or its `description` when it has none), `impact` (the value you sent in `submit_frictions` for that friction), and `sessions` (the count from the start of its frequency). For a friction in `frictionsInRun` that this session hasn't sent, take each field from `frictionsInRun` instead: `severity` is its `severity`, or, when that is `other`, the level the Friction section's rule gives its `impact` and session count; `description` is its `title`, or its `description` when the title is null; `impact` is its `impact`; and `sessions` is its `affectedSessionCount`, or the count at the start of its `frequency` when that is null.
+- `top`: one row for each of the three frictions submitted in this run that cost the agents the most time or happened most often, each with `severity` (the value you last sent in `submit_frictions` for that friction), `description` (the friction's `title`, or its `description` when it has none), `impact` (the value you sent in `submit_frictions` for that friction), and `sessions` (the count from the start of its frequency). For a friction in `frictionsInRun` that this session hasn't sent, take each field from `frictionsInRun` instead: `severity` is its `severity`, or, when that is `other`, the level Severity in the friction rules gives its `impact` and session count; `description` is its `title`, or its `description` when the title is null; `impact` is its `impact`; and `sessions` is its `affectedSessionCount`, or the count at the start of its `frequency` when that is null.
 - `remainingHigh`: the `counts` high number minus the frictions in `top` that Quotient stored as high, never one whose stored `severity` is `other`, or 0 when `frictions` is 3 or fewer.
 - `inCommon`: one or two sentences on what the top frictions have in common, and only what's true of them. For example: "Two of your top three involve your CI and local setup. Whoever set those up has likely hit the same problems and solved them in their own Claude setup." Leave it out when `frictions` is 0, and when this setup checked your setup for fixes to teammates' frictions: quotient adds what that check found itself.
 
