@@ -1382,11 +1382,12 @@ test('a question answered for the operator while they were away counts as Skip, 
 test("in a cloud session, reading the rows again after a fix is recorded says so, so Quotient leaves out fixes for the operator's own computer", async ($, on) => {
   const seen = engine(on, { env: { CLAUDE_CODE_REMOTE: 'true' } })
   const pane = await pickFix($)
+  const before = seen.rowReads.length
 
   await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied' })
   await pane.unmount()
 
-  expect(seen.rowReads.at(-1)).toEqual({ format: 'rows', source: 'cloud' })
+  expect(seen.rowReads.slice(before)).toEqual([{ format: 'rows', source: 'cloud' }])
 })
 
 test("a card for Quotient's fix says it's from Quotient, gives its title, and says teammates' fixes show up too", async ($, on) => {
