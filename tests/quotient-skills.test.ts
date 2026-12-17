@@ -585,6 +585,7 @@ test("fix-friction: fits a fix from Quotient to this repository, never widens pe
   const step6 = skill("fix-friction").body.split("\n6. ")[1]!.split("\n7. ")[0]!;
   assert.match(step6, /its `prompt` is a pattern for many repositories, not one exact change/);
   assert.match(step6, /Never widen permissions/);
+  assert.match(step6, /For `team` or `org`, work out no edit: go to step 7, and leave the file and the `diff` block off its card/);
   assert.match(step6, /If you can't find a sensible change, say so in one line, then ask .* with only these options, in this order: \*\*Skip\*\*.*\*\*Dismiss\*\*/);
 });
 
