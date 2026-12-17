@@ -837,11 +837,14 @@ test("setup: on a tool error, shows it and stops, and running setup again resume
 
 // frictions mine carries every fix and prompt teammates found, so setup gets
 // only the descriptions it compares against.
-test("setup: sees the descriptions of frictions already reported, leaves out repeats, and keeps one when unsure", () => {
+// A friction found again from before the run still appeared in this run's
+// sessions, so setup sends where it appeared, by its id, rather than a copy.
+test("setup: sees the descriptions of frictions already reported, sends repeats by id with their sessions, and keeps one when unsure", () => {
   const { body } = skill("setup");
   assert.match(body, /`reportedFrictions`/);
   assert.match(body, /While its `nextCursor` isn't null, call it again with `cursor` set to that value/);
-  assert.match(body, /Leave it out when it is clearly the same problem/);
+  assert.match(body, /When it is clearly the same problem as one of them, even if you would word it differently, don't submit it as a new friction/);
+  assert.match(body, /Send it to `submit_frictions` with that friction's `id` as `frictionId`, its `occurrences` in this batch's sources/);
   assert.match(body, /When you aren't sure it's the same problem, submit it/);
 });
 
