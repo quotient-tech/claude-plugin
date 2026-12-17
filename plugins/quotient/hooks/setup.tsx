@@ -20,6 +20,7 @@ import { fullPath, globRoot, isConfigPath, isQuotientSkill, isSkippedProject, QU
 import { callFailure, errorText, SERVER_KEY, serverFor, statusLine } from './state'
 import { cleanText, CLOUD_ROUTINES_LOCAL_ONLY, isWebLink, MAX_TEXT, plural, textError } from './text'
 import { IMPACTS, impactLabel } from './impact'
+import { withCosts } from './costs'
 import { compactRoutines, digest, runLogDigest } from './digest'
 import type { TranscriptLine } from './digest'
 import {
@@ -1800,7 +1801,8 @@ export const registerSetup: Register = on => {
             : [...latest.agentNames, agentName],
       }))
     }
-    const called = await next(e)
+    const isSubmit = current.isRunning && setupRunTool(e.tool as string) === 'submit_frictions'
+    const called = await next(isSubmit ? await withCosts(e, current.listed, path => readLines($, path)) : e)
     if (e.agentId === undefined && called.isError === true && quotientTool(e.tool as string) !== undefined) hasQuotientError = true
     const name = setupRunTool(e.tool as string)
     if (name !== undefined && called.deny === undefined && called.isError !== true && (await read($, run)).isRunning) {

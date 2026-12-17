@@ -2121,6 +2121,27 @@ test('setup_digest answers with the digest of a source setup_start listed, readi
   expect(seen.argv.some(argv => argv[0] === 'sed' && argv.at(-1) === S1)).toBe(true)
 })
 
+test("during setup, submit_frictions goes out with the cited lines' measured costs", async ($, on) => {
+  const message = { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 1, cache_creation_input_tokens: 2, cache_read_input_tokens: 3, output_tokens: 4 }, content: [] }
+  const rows = [
+    { type: 'user', timestamp: '2026-11-06T10:00:00.000Z', message: { content: 'Fix lint' } },
+    { type: 'assistant', timestamp: '2026-11-06T10:00:07.000Z', message },
+  ]
+  const sent: unknown[] = []
+  on('tool.call', { tool: /__submit_frictions$/ }, (_, e) => {
+    sent.push((e as unknown as Record<string, unknown>).frictions)
+    return { result: 'stored' }
+  })
+  engine(on, { transcripts: [S1], teammateFiles: [], contents: { [S1]: rows.map(row => JSON.stringify(row)).join('\n') } })
+  await startSetup($)
+  const occurrence = { sessionId: 's1', occurredAt: '2026-11-06T10:00:00Z', count: 1 }
+
+  await callTool($, 'mcp__plugin_quotient_agex__submit_frictions', 'toolu_send', { frictions: [{ title: 'Lint', occurrences: [{ ...occurrence, lines: ['2'] }] }] })
+
+  const costs = { agentMs: 7000, inputTokens: 1, cacheWriteTokens: 2, cacheReadTokens: 3, outputTokens: 4, model: 'claude-opus-5-5', toolCalls: 0 }
+  expect(sent).toEqual([[{ title: 'Lint', occurrences: [{ ...occurrence, ...costs }] }]])
+})
+
 test('setup_digest notes a line too large to read and goes on after it', async ($, on) => {
   engine(on, { contents: { [S1]: S1_LINES }, hugeLine: 2 })
   await startListed($)

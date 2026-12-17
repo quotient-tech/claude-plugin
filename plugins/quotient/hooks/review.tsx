@@ -7,6 +7,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
 import type { ReviewRun } from '../types'
+import { withCosts } from './costs'
 import { digest } from './digest'
 import type { TranscriptLine } from './digest'
 import { isQuotientSkill, isSkippedProject, TEAMMATE_TOOL_USE } from './sandbox'
@@ -19,6 +20,7 @@ type Dirs = { config: string; home: string; runs: string }
 const REVIEW_COMMAND = 'quotient:review-frictions'
 const SESSIONS_TOOL = 'mcp__quotient__review_sessions'
 const DIGEST_TOOL = 'mcp__quotient__review_digest'
+const SUBMIT_TOOL = /^mcp__(plugin_quotient_agex|claude_ai_Quotient)__submit_friction$/
 const REVIEW_TOOLS = /^mcp__quotient__review_(sessions|digest)$/
 const DAILY_KIND = 'review-frictions'
 const TURN_ENDS = ['answer', 'aborted', 'refusal', 'error'] as const
@@ -346,6 +348,13 @@ export const registerReview: Register = on => {
     if ((e.tool as string) === SESSIONS_TOOL) return answerSessions($, e as unknown as Record<string, unknown>)
     if ((e.tool as string) === DIGEST_TOOL) return answerDigest($, e as unknown as Record<string, unknown>)
     return { deny: NOT_RUNNING }
+  })
+
+  // No .catch: falling back to next(e) after the call ran would run it again.
+  on('tool.call', { tool: SUBMIT_TOOL }, async ($, e, next) => {
+    if (!(await isReviewing($))) return next(e)
+    const { listed } = await read($, run)
+    return next(await withCosts(e, listed, path => readLines($, path)))
   })
 
   // Every way the main agent's turn ends ends the run. The reasons are listed

@@ -3,7 +3,7 @@ name: friction-rules
 description: "How quotient judges a friction: what to look for, its category, its impact and its severity. quotient's setup and review-frictions skills and its setup-reviewer agent load these rules themselves."
 user-invocable: false
 metadata:
-  version: 1
+  version: 2
 ---
 
 These rules say how to judge a friction. The fields you send it in are the submit tool's own.
@@ -55,3 +55,10 @@ Send `severity` as exactly `high`, `medium` or `low`: the friction's overall pri
 - Start at `high` for `SAFETY`, `medium` for `QUALITY`, `BLOCKED` or `OPERATOR_ATTENTION`, and `low` for `COST` or `TIME`
 - Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more
 - Recurring: it appeared in 3 or more sessions or routine runs
+
+## Wasted lines
+For each session a friction appeared in, give the transcript lines it wasted, as ranges of the digest's line numbers, such as `120-180`. quotient measures the time, tokens and tool calls on those lines, so a range that is too wide overstates what the friction cost.
+- Start at the first line where the agent lost time to the friction, and end at the last one before useful work went on. The result of a call on the last line counts with it.
+- Give one range for each time it happened, and leave out useful work in between. A single line, such as `95`, is a range too.
+- For a friction that is one oversized result, give the line of its call.
+- When no lines show what it wasted, such as for a repo with no guardrail, give none. Never guess a range.

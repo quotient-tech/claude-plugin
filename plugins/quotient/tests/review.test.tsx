@@ -347,3 +347,37 @@ test("review_digest refuses a transcript whose lines, as read, hold teammates' f
 
   expect(called.deny).toContain("teammates' fixes")
 })
+
+// One wasted call: its request, and its result ten seconds later.
+const WASTED = [
+  {
+    type: 'assistant',
+    timestamp: '2026-11-06T10:00:00.000Z',
+    message: {
+      id: 'msg_1',
+      model: 'claude-opus-5-5',
+      usage: { input_tokens: 1, cache_creation_input_tokens: 2, cache_read_input_tokens: 3, output_tokens: 4 },
+      content: [{ type: 'tool_use', id: 'a', name: 'Bash' }],
+    },
+  },
+  { type: 'user', timestamp: '2026-11-06T10:00:10.000Z', message: { content: [{ type: 'tool_result', tool_use_id: 'a' }] } },
+]
+const OCCURRENCE = { sessionId: 'a0', occurredAt: '2026-11-06T10:00:00Z', count: 1 }
+const COSTS = { agentMs: 10_000, inputTokens: 1, cacheWriteTokens: 2, cacheReadTokens: 3, outputTokens: 4, model: 'claude-opus-5-5', toolCalls: 1 }
+
+for (const server of ['plugin_quotient_agex', 'claude_ai_Quotient']) {
+  test(`during a review, submit_friction on ${server} goes out with the cited lines' measured costs`, async ($, on) => {
+    const sent: Record<string, unknown>[] = []
+    on('tool.call', { tool: /__submit_friction$/ }, (_, e) => {
+      sent.push(e as unknown as Record<string, unknown>)
+      return { result: 'stored' }
+    })
+    engine(on, { contents: { [REPO_A[0] as string]: WASTED.map(row => JSON.stringify(row)).join('\n') } })
+    await $.command.run(TYPED_REVIEW)
+    await callTool($, SESSIONS_TOOL, { since: SINCE })
+
+    await callTool($, `mcp__${server}__submit_friction`, { occurrences: [{ ...OCCURRENCE, lines: ['1'] }, { ...OCCURRENCE, sessionId: 'unlisted', lines: ['1'] }] })
+
+    expect(sent.map(call => call.occurrences)).toEqual([[{ ...OCCURRENCE, ...COSTS }, { ...OCCURRENCE, sessionId: 'unlisted' }]])
+  })
+}
