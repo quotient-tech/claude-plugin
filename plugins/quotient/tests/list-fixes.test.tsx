@@ -4,6 +4,7 @@ import type { TestBody } from 'claude-code/testing'
 import { groupFrictions, recentStart } from '../hooks/list-fixes'
 import type { FrictionRow } from '../types'
 import { denial } from './fixtures/denial'
+import { ROWS_PAGE } from './fixtures/quotient-fixes'
 import { runTool } from './fixtures/run-tool'
 
 type Api = Parameters<TestBody>[0]
@@ -15,8 +16,8 @@ const SKILL_TEXT = 'the list-fixes skill ran'
 const OPENED = 'Opened your frictions in a side pane'
 const DENIED =
   "The Quotient pane couldn't read your frictions because Claude Code denied its call to Quotient. Why: https://github.com/quotient-tech/claude-plugin#if-claude-code-denies-quotients-calls"
-const NO_FIXES = "No fixes from teammates yet. They'll show up in the status line when they arrive."
-const ALL_APPLIED = "You've applied every teammate fix so far. New ones will show up in the status line when they arrive."
+const NO_FIXES = "No fixes yet. They'll show up in the status line when they arrive."
+const ALL_APPLIED = "You've applied every fix so far. New ones will show up in the status line when they arrive."
 // The person typing /quotient:list-fixes at the prompt.
 const TYPED = {
   command: LIST,
@@ -134,6 +135,7 @@ type Connect = { isConnected: true; server: string } | { isConnected: false; rea
  * @param opts.isError - Whether the tool reports its call as failed
  * @param opts.connect - What `$.mcp.connect("agex")` resolves to
  * @param opts.isPlaced - Whether the pane is placed
+ * @param opts.env - The session's environment variables
  * @param opts.callFails - Whether the tool call rejects
  * @param opts.callDenied - The reason Claude Code denies the pane's call with
  * @param opts.newFixes - How many frictions the fix-status part's json read finds
@@ -150,6 +152,7 @@ function engine(
     isPlaced?: boolean
     callFails?: boolean
     callDenied?: string
+    env?: Record<string, string>
     newFixes?: number
     dismissReply?: { text: string; isError: boolean } | 'throw'
   } = {},
@@ -171,6 +174,7 @@ function engine(
     thankYouChecks: 0,
     dismissed: [] as Record<string, unknown>[],
   }
+  mock.env(on, opts.env ?? {})
   on('mcp.connect', (_, e) => {
     seen.connected.push(e.server)
     return { value: opts.connect ?? { isConnected: true, server: SERVER } }
@@ -466,7 +470,7 @@ test('the list shows the header, the count, each row, the note and the key hints
     '▾ BLOCKERS 0',
     '▾ SLOWDOWNS 0',
     '▾ OTHER 0',
-    'Only frictions with a teammate fix left to apply are listed.',
+    'Only frictions with a fix left to apply are listed.',
     '↑↓ move · Enter open, expand or collapse · Esc close',
   ])
   expect(buttons.map(button => button.key)).toEqual(['section:Recent', 'fr-1', 'fr-2', 'section:Blockers', 'section:Slowdowns', 'section:Other'])
@@ -605,7 +609,7 @@ test('a friction with fixes to use opens details that lead with the friction, th
     '◆ Medium',
     ' · About ten minutes per worktree · Every new worktree',
     'Description of fr-2',
-    'FIXES FROM TEAMMATES',
+    'FIXES',
     '1. Pin Node 26 with fnm in the setup script',
     'implemented · found 2026-10-20',
     'recommended · found 2026-10-21',
@@ -713,7 +717,6 @@ test('one fix to use is not marked recommended', async ($, on) => {
 
 test("a fix picked in the pane shows its teammate's fix to fix-friction, even after a review hid them", async ($, on) => {
   engine(on)
-  mock.env(on, {})
   on('tool.check', () => ({ decision: 'allow' }))
   const page = { frictions: [{ id: 'fr-2', solutions: [{ id: 's-2c', isOwn: false, prompt: 'Run ESLint from the repo root', implementedAt: null }] }], nextCursor: null }
   on('tool.call', { tool: 'mcp__plugin_quotient_agex__list_my_frictions' }, () => ({ result: 'ran', text: JSON.stringify(page) }))
@@ -1026,4 +1029,44 @@ test('listing the rows again starts every section expanded with its first three'
   expect(again.shown).toContain('▾ RECENT 0')
   expect(keys).toContain('more:Blockers')
   expect(keys).not.toContain('b-4')
+})
+
+test("a friction's details list teammates' fixes first, then Quotient's by title, labeled from Quotient", async ($, on) => {
+  engine(on, { replies: [JSON.stringify(ROWS_PAGE)] })
+  await $.command.run(TYPED)
+
+  const { ui } = await drawPane($)
+  await press(ui, 'fr-mixed')
+  const shown = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('\n')
+  const buttons = await ui.findAll({ type: 'Button' })
+  await ui.unmount()
+
+  expectInOrder(shown, ['FIXES', 'recommended · found 2026-12-09', 'from Quotient · found 2026-12-10'])
+  expect(shown).not.toContain('FIXES FROM TEAMMATES')
+  expect(buttons.slice(0, 2).map(button => [button.key, button.text])).toEqual([
+    ['fix:s-teammate', '1. Run the linter from the repo root'],
+    ['fix:s-q-repo', "2. Quotient's repo fix"],
+  ])
+})
+
+test("a friction whose only fix is Quotient's is listed, and using that fix starts fix-friction with both ids", async ($, on) => {
+  const seen = engine(on, { replies: [JSON.stringify(ROWS_PAGE)] })
+  await $.command.run(TYPED)
+
+  const { ui } = await drawPane($)
+  const listed = (await ui.findAll({ type: 'Button' })).map(button => button.key)
+  await press(ui, 'fr-quotient-only')
+  await press(ui, 'fix:s-q-only')
+  await ui.unmount()
+
+  expect(listed).toContain('fr-quotient-only')
+  expect(seen.logged).toEqual(['Using Quotient\'s fix for "CLAUDE.md is too long to follow"'])
+  expect(seen.commands).toEqual([{ command: FIX, args: 'fr-quotient-only s-q-only' }])
+})
+
+test("in a cloud session, the pane's read says so, so Quotient leaves out fixes for the operator's own computer", async ($, on) => {
+  const seen = engine(on, { env: { CLAUDE_CODE_REMOTE: 'true' } })
+  await $.command.run(TYPED)
+
+  expect(seen.calls.map(call => call.args)).toEqual([{ format: 'rows', source: 'cloud' }])
 })

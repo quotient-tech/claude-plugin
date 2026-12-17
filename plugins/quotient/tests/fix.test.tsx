@@ -86,6 +86,7 @@ const ALL_DONE_ROW: FrictionRow = {
  * @param opts.rowsDenied - Whether Claude Code denies every `list_my_frictions` read after the pane's first
  * @param opts.isAllDoneAfter - Whether every read after the first finds each fix implemented, so nothing is left to fix
  * @param opts.rowAfter - The row every read after the first finds, in place of the default ones
+ * @param opts.env - The session's environment variables
  * @returns The tools registered, the Quotient tools called (with a solution's
  *   id after a mark), the status lines set and the debug log's lines
  */
@@ -104,6 +105,7 @@ function engine(
     isNoneLeft?: boolean
     isAllDoneAfter?: boolean
     rowAfter?: FrictionRow
+    env?: Record<string, string>
   } = {},
 ) {
   rowsFail = false
@@ -118,7 +120,9 @@ function engine(
     opened: [] as Record<string, unknown>[],
     closed: [] as string[],
     debugged: [] as string[],
+    rowReads: [] as Record<string, unknown>[],
   }
+  mock.env(on, opts.env ?? {})
   const sends = [...(opts.sent ?? [])]
   const records = [...(opts.recorded ?? [])]
   const dismissals = [...(opts.dismissed ?? [])]
@@ -196,6 +200,7 @@ function engine(
       return { value: { content: [{ type: 'text', text: reply.text }], isError: reply.isError } }
     }
     seen.asked.push(e.tool)
+    seen.rowReads.push(e.args)
     if (opts.rowsDenied && rowReads > 0) return { deny: denial(e.server, e.tool) }
     if (rowsFail) {
       return { value: { content: [{ type: 'text', text: "Quotient couldn't complete this request" }], isError: true } }
@@ -354,6 +359,9 @@ const BAD_CARDS: { name: string; input: Record<string, unknown>; error: RegExp }
   { name: 'lines that are not a list', input: { ...CARD, removed: 'old' }, error: /^removed: must be a list of lines/ },
   { name: 'a friction over 1,000 characters', input: { ...CARD, friction: 'x'.repeat(1_001) }, error: /^friction: must be at most 1000 characters/ },
   { name: 'a fix over 1,000 characters', input: { ...CARD, fix: 'x'.repeat(1_001) }, error: /^fix: must be at most 1000 characters/ },
+  { name: 'a source other than a teammate or Quotient', input: { ...CARD, source: 'vendor' }, error: /^source: must be teammate or quotient/ },
+  { name: 'a title over 1,000 characters', input: { ...CARD, source: 'quotient', title: 'x'.repeat(1_001) }, error: /^title: must be at most 1000 characters/ },
+  { name: 'an email in the title', input: { ...CARD, source: 'quotient', title: 'Ask ron@example.com' }, error: /^title: must not hold an id or email/ },
 ]
 
 for (const { name, input, error } of BAD_CARDS) {
@@ -398,7 +406,7 @@ test('applying the last fix left drops its row, and the open pane says every fix
 
   expect(buttons.map(button => button.key)).not.toContain('fr-1')
   expect(paneText).not.toContain('2 of 2 done')
-  expect(paneText).toContain('All teammate fixes applied. New ones will show up in the status line.')
+  expect(paneText).toContain('All fixes applied. New ones will show up in the status line.')
   expect(paneText).toContain('Esc close')
   expect(buttons.map(button => button.key)).not.toContain('section:Recent')
   expect(paneText).not.toContain('are listed')
@@ -418,7 +426,6 @@ const MARK_PREFIXES = ['mcp__plugin_quotient_agex__', 'mcp__claude_ai_Quotient__
  */
 function markAsModel(on: On, tool: string, reply: 'recorded' | 'error' | 'denied') {
   let sent = 0
-  mock.env(on, {})
   on('tool.check', () => ({ decision: 'allow' }))
   on('tool.call', { tool: tool as 'AskUserQuestion' }, () => {
     sent += 1
@@ -441,7 +448,7 @@ for (const prefix of MARK_PREFIXES) {
 
     expect(result.text).toBe('{"implementedAt":"2026-11-04T20:00:00.000Z"}')
     expect(sends()).toBe(1)
-    expect(paneText).toContain('All teammate fixes applied.')
+    expect(paneText).toContain('All fixes applied.')
   })
 }
 
@@ -492,7 +499,6 @@ function dismissAsModel(
   action: 'dismiss' | 'restore' = 'dismiss',
 ) {
   let sent = 0
-  mock.env(on, {})
   on('tool.check', () => ({ decision: 'allow' }))
   on('tool.call', { tool: tool as 'AskUserQuestion' }, () => {
     sent += 1
@@ -529,7 +535,7 @@ for (const prefix of MARK_PREFIXES) {
 
     expect(result.text).toBe(DISMISSED_REPLY)
     expect(sends()).toBe(1)
-    expect(paneText).toContain('All teammate fixes applied.')
+    expect(paneText).toContain('All fixes applied.')
   })
 }
 
@@ -1371,4 +1377,90 @@ test('a question answered for the operator while they were away counts as Skip, 
   expect(called.result).toBe(THANKS_OVER)
   expect(seen.thanks).toEqual([])
   expect(seen.toasts).toEqual([])
+})
+
+test("in a cloud session, reading the rows again after a fix is recorded says so, so Quotient leaves out fixes for the operator's own computer", async ($, on) => {
+  const seen = engine(on, { env: { CLAUDE_CODE_REMOTE: 'true' } })
+  const pane = await pickFix($)
+  const before = seen.rowReads.length
+
+  await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied' })
+  await pane.unmount()
+
+  expect(seen.rowReads.slice(before)).toEqual([{ format: 'rows', source: 'cloud' }])
+})
+
+test("a card for Quotient's fix says it's from Quotient, gives its title, and says teammates' fixes show up too", async ($, on) => {
+  engine(on)
+
+  const called = await callTool($, CARD_TOOL, 'toolu_quotient', { ...CARD, source: 'quotient', title: 'Run the linter from the repo root' })
+  const shown = await drawRow($, 'ToolUse', CARD_TOOL, 'toolu_quotient')
+
+  expect(called.result).toBe(CARD_SHOWN)
+  const parts = [
+    'YOUR FRICTION',
+    CARD.friction,
+    'SUGGESTED FIX',
+    '· From Quotient',
+    'Run the linter from the repo root',
+    CARD.fix,
+    CARD.file,
+    `+ ${CARD.added[0]}`,
+    "Teammates' fixes show up here too once they join.",
+  ]
+  let from = 0
+  for (const part of parts) {
+    const at = shown.indexOf(part, from)
+    expect(at).toBeGreaterThanOrEqual(from)
+    from = at + part.length
+  }
+  expect(shown).not.toContain("teammate's setup")
+})
+
+test("a card for a teammate's fix, said so, draws as a card that names no source", async ($, on) => {
+  engine(on)
+
+  await callTool($, CARD_TOOL, 'toolu_named', { ...CARD, source: 'teammate' })
+  await callTool($, CARD_TOOL, 'toolu_unnamed', CARD)
+  const named = await drawRow($, 'ToolUse', CARD_TOOL, 'toolu_named')
+  const unnamed = await drawRow($, 'ToolUse', CARD_TOOL, 'toolu_unnamed')
+
+  expect(named).toBe(unnamed)
+  expect(named).toContain("· from a teammate's setup")
+  expect(named).not.toContain('From Quotient')
+  expect(named).not.toContain("Teammates' fixes show up here too")
+})
+
+test("applying Quotient's fix records it and offers no thank-you, pointing to the fixes still waiting", async ($, on) => {
+  const seen = engine(on)
+  const pane = await pickFix($)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied', source: 'quotient' })
+  const shown = await drawRow($, 'ToolUse', OUTCOME_TOOL, 'toolu_done')
+  const thanks = await callTool($, THANKS_TOOL, 'toolu_thanks', { solutionId: 's-1' })
+  await pane.unmount()
+
+  expect(seen.asked).toContain('mark_solution_implemented s-1')
+  expect(shown).toContain('Fix implemented')
+  expect(called.result).not.toContain('fix_thanks')
+  expect(called.result).toContain('Write "You have other fixes waiting. Run /list-fixes to see them." on its own line')
+  expect(thanks.deny).toMatch(/^solutionId: no thank-you is due/)
+})
+
+test("applying Quotient's last fix left ends the turn without a closing line", async ($, on) => {
+  engine(on, { isAllDoneAfter: true })
+  const pane = await pickFix($)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied', source: 'quotient' })
+  await pane.unmount()
+
+  expect(called.result).toBe('The operator sees "Fix implemented" under your "✓ Applied." line. End your turn without writing anything else.')
+})
+
+test('fix_outcome refuses a source other than a teammate or Quotient', async ($, on) => {
+  engine(on)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_bad', { solutionId: 's-1', outcome: 'applied', source: 'vendor' })
+
+  expect(called.deny).toMatch(/^source: must be teammate or quotient/)
 })

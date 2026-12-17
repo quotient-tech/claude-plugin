@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import { checkNotice, SHOWN_ALREADY, withoutTeammateText } from '../hooks/teammate-text'
+import { JSON_PAGE, quotientFix } from './fixtures/quotient-fixes'
 import { runTool } from './fixtures/run-tool'
 
 type On = Parameters<TestBody>[1]
@@ -395,4 +396,52 @@ test("a teammate check's notification that arrives mid-turn, as an attachment, i
   expect(kept[0]?.text ?? '').toContain('The teammate check finished.')
   expect(JSON.stringify(kept).includes(PLANTED)).toBe(false)
   expect(checkNotice([tools], ['toolu_check'])).toBe(null)
+})
+
+test("Quotient's fixes are cut like a teammate's, keeping who offers each", () => {
+  const cut = JSON.parse(withoutTeammateText(JSON.stringify(JSON_PAGE)) ?? 'null')
+
+  const state = { isOwn: false, implementedAt: null, dismissedAt: null }
+  expect(cut.frictions[0].solutions).toEqual([
+    { provider: 'teammate', ...state },
+    { provider: 'quotient', ...state },
+    { provider: 'quotient', ...state },
+    { provider: 'quotient', ...state },
+    { provider: 'quotient', ...state },
+  ])
+  expect(cut.frictions[2].solutions).toEqual([
+    { id: 's-q-dismissed', provider: 'quotient', isOwn: false, implementedAt: null, dismissedAt: '2026-12-11T09:00:00.000Z' },
+  ])
+  for (const text of ["Quotient's repo fix", 'A vetted', 'Constraints', '"scope"', '"quick"']) {
+    expect(JSON.stringify(cut)).not.toContain(text)
+  }
+})
+
+test("a review never reads the text of Quotient's fixes", async ($, on) => {
+  engine(on, { reply: JSON.stringify(JSON_PAGE) })
+  await $.command.run(REVIEW)
+
+  const read = await list($)
+
+  expect(read).toContain('fr-quotient-only')
+  expect(read).not.toContain('Constraints')
+  expect(read).not.toContain("Quotient's repo fix")
+})
+
+test("review-frictions and setup won't start in a session where the model read only Quotient's fixes", async ($, on) => {
+  const page = { frictions: [{ id: 'f1', title: 'CLAUDE.md is too long', solutions: [quotientFix('s-q', 'repo')] }], nextCursor: null }
+  engine(on, { reply: JSON.stringify(page) })
+
+  await $.command.run({ ...REVIEW, command: 'quotient:list-fixes' })
+  await list($)
+
+  expect((await $.command.run(REVIEW)).text).toBe(SHOWN_ALREADY)
+})
+
+test("a fix's provider that isn't one Quotient sends is cut too", () => {
+  const page = { frictions: [{ id: 'f1', solutions: [{ id: 's1', provider: PLANTED, isOwn: false, implementedAt: null }] }], nextCursor: null }
+
+  const cut = JSON.parse(withoutTeammateText(JSON.stringify(page)) ?? 'null')
+
+  expect(cut.frictions[0].solutions).toEqual([{ isOwn: false, implementedAt: null, dismissedAt: null }])
 })

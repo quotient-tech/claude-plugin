@@ -8,7 +8,7 @@ import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
 import type { FixCard, FixDrawn, FixInProgress, FrictionRow, StatusParts, ThanksDue } from '../types'
-import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, statusLine } from './state'
+import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, sourceArgs, statusLine } from './state'
 import { SUPPORT, plural, textError } from './text'
 
 // The elements the drawings use, which the terminal and the desktop app share.
@@ -27,6 +27,7 @@ const THANKS_TOOL = 'mcp__quotient__fix_thanks'
 // registered them, so the hooks match them by pattern.
 const FIX_TOOLS = /^mcp__quotient__fix_(card|outcome|thanks)$/
 const OUTCOMES = ['applied', 'skipped', 'dismissed'] as const
+const SOURCES = ['teammate', 'quotient'] as const
 // The model records a fix with these itself where the fix tools draw nothing,
 // as in a cloud session.
 const MARK_TOOLS = /^mcp__(plugin_quotient_agex|claude_ai_Quotient)__mark_solution_implemented$/
@@ -56,6 +57,10 @@ const TRIAL_ENDED_THANKS_RESULT =
   "The thanks wasn't sent because your company's Quotient trial has ended. Tell the operator that in one line, then end your turn: don't retry or call any other quotient tool."
 const RECORDED_SHOWN =
   'The operator sees "Fix implemented" under your "✓ Applied." line. Now call fix_thanks with the same solutionId, and write nothing before it.'
+// What applying a fix from Quotient tells the model, since there's no
+// thank-you to offer.
+const RECORDED_BEFORE_CLOSING = 'The operator sees "Fix implemented" under your "✓ Applied." line.'
+const RECORDED_ENDS = `${RECORDED_BEFORE_CLOSING} End your turn without writing anything else.`
 const THANKS_OVER = 'The operator has answered. End your turn now: write nothing else.'
 // A note is typed as the question's free-text answer, which the dialog
 // offers below the options.
@@ -73,6 +78,7 @@ const LONG_NOTE = 'Keep it under 80 characters, or choose Skip.'
 const LIST_PANE = 'frictions'
 const CLOSING_IN_PANE = 'Your other fixes are still in the side pane. Run /list-fixes to open it again anytime.'
 const CLOSING = 'You have other fixes waiting. Run /list-fixes to see them.'
+const TEAMMATES_TOO = "Teammates' fixes show up here too once they join."
 export const DISMISSED_NOTE = "It won't be offered again. Run /quotient:dismissed to restore it."
 
 const CARD_SCHEMA = {
@@ -86,7 +92,16 @@ const CARD_SCHEMA = {
     fix: {
       type: 'string',
       maxLength: MAX_CARD_TEXT,
-      description: `The teammate's fix, as its description reads. ${CARD_TEXT_LIMIT}`,
+      description: `The fix, as its description reads. ${CARD_TEXT_LIMIT}`,
+    },
+    source: {
+      enum: SOURCES,
+      description: "Who offers the fix: teammate, or quotient for a fix from Quotient. teammate when left out",
+    },
+    title: {
+      type: 'string',
+      maxLength: MAX_CARD_TEXT,
+      description: `A fix from Quotient's title. ${CARD_TEXT_LIMIT}`,
     },
     file: { type: 'string', description: 'The file the fix changes, relative to the repository, when it changes one file' },
     removed: { type: 'array', items: { type: 'string' }, description: 'The lines the fix removes, if any' },
@@ -103,6 +118,10 @@ const OUTCOME_SCHEMA = {
       enum: OUTCOMES,
       description: "applied once the edit is in place, skipped, or dismissed when the operator doesn't want it offered again",
     },
+    source: {
+      enum: SOURCES,
+      description: "Who offers the fix, as fix_card was told: teammate, or quotient for a fix from Quotient. teammate when left out",
+    },
   },
   required: ['solutionId', 'outcome'],
 }
@@ -117,7 +136,7 @@ const THANKS_SCHEMA = {
 
 // Change a tag when its value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
-const drawn = atom({ plugin: 'quotient', key: 'fixDrawn' } as const, {} as FixDrawn, { shape: 'fix-drawn-5' })
+const drawn = atom({ plugin: 'quotient', key: 'fixDrawn' } as const, {} as FixDrawn, { shape: 'fix-drawn-6' })
 const implemented = atom({ plugin: 'quotient', key: 'fixesImplemented' } as const, 0)
 // Set only when a fix is recorded, and cleared once the operator answers, so
 // a thank-you is offered once and only for a fix Quotient has recorded.
@@ -129,7 +148,7 @@ const thanksDue = atom({ plugin: 'quotient', key: 'thanksDue' } as const, null a
 let answeredWhileAway = false
 // Shared with list-fixes.tsx (rows, working) and setup.tsx (statusParts),
 // which declare them with the same keys and tags.
-const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-5' })
+const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-6' })
 const working = atom({ plugin: 'quotient', key: 'working' } as const, null as FixInProgress)
 const statusParts = atom(
   { plugin: 'quotient', key: 'statusParts' } as const,
@@ -161,9 +180,14 @@ function checkLines(field: string, value: unknown): Checked<string[]> {
  * @returns The card, or the first refusal as one line naming the field
  */
 export function checkCard(input: Record<string, unknown>): Checked<FixCard> {
-  const { friction, fix, file, removed, added } = input
+  const { friction, fix, source = 'teammate', title, file, removed, added } = input
   for (const [field, value] of Object.entries({ friction, fix })) {
     const error = textError(field, value, [], MAX_CARD_TEXT)
+    if (error !== undefined) return { error }
+  }
+  if (!SOURCES.includes(source as (typeof SOURCES)[number])) return { error: 'source: must be teammate or quotient' }
+  if (title !== undefined) {
+    const error = textError('title', title, [], MAX_CARD_TEXT)
     if (error !== undefined) return { error }
   }
   if (file !== undefined) {
@@ -179,6 +203,8 @@ export function checkCard(input: Record<string, unknown>): Checked<FixCard> {
     value: {
       friction: friction as string,
       fix: fix as string,
+      source: source as (typeof SOURCES)[number],
+      title: title === undefined ? null : (title as string),
       file: file === undefined ? null : (file as string),
       removed: removedLines.value,
       added: addedLines.value,
@@ -194,15 +220,16 @@ export function checkCard(input: Record<string, unknown>): Checked<FixCard> {
  */
 export function checkOutcome(
   input: Record<string, unknown>,
-): Checked<{ solutionId: string; outcome: (typeof OUTCOMES)[number] }> {
-  const { solutionId, outcome } = input
+): Checked<{ solutionId: string; outcome: (typeof OUTCOMES)[number]; source: (typeof SOURCES)[number] }> {
+  const { solutionId, outcome, source = 'teammate' } = input
   if (typeof solutionId !== 'string' || !PLAIN_ID.test(solutionId)) {
     return { error: 'solutionId: must be a solution id from frictions mine' }
   }
   if (!OUTCOMES.includes(outcome as (typeof OUTCOMES)[number])) {
     return { error: 'outcome: must be applied, skipped or dismissed' }
   }
-  return { value: { solutionId, outcome: outcome as (typeof OUTCOMES)[number] } }
+  if (!SOURCES.includes(source as (typeof SOURCES)[number])) return { error: 'source: must be teammate or quotient' }
+  return { value: { solutionId, outcome: outcome as (typeof OUTCOMES)[number], source: source as (typeof SOURCES)[number] } }
 }
 
 /**
@@ -337,8 +364,8 @@ async function sendThanks(
 }
 
 /**
- * Reads the frictions again so the pane drops a friction with no teammate
- * fix left to apply, keeping the rows it has when Quotient can't say.
+ * Reads the frictions again so the pane drops a friction with no fix left
+ * to apply, keeping the rows it has when Quotient can't say.
  *
  * @param $ - The engine
  */
@@ -347,10 +374,11 @@ async function refreshRows($: EngineInterface): Promise<void> {
   try {
     const server = await findServer($)
     if (server === null) return
+    const from = sourceArgs(await $.env.get('CLAUDE_CODE_REMOTE'))
     let cursor: string | null = null
     do {
       const page = readPage(
-        await $.mcp.call(server, 'list_my_frictions', cursor === null ? { format: 'rows' } : { format: 'rows', cursor }),
+        await $.mcp.call(server, 'list_my_frictions', { format: 'rows', ...from, ...(cursor === null ? {} : { cursor }) }),
       )
       if (page === null) {
         $.ui.log('quotient fix: list_my_frictions gave no usable page', { to: 'debug' })
@@ -426,7 +454,7 @@ async function answerOutcome(
 ): Promise<Answer> {
   const checked = checkOutcome(input)
   if (checked.error !== undefined) return { deny: checked.error }
-  const { solutionId, outcome } = checked.value
+  const { solutionId, outcome, source } = checked.value
   // While a fix picked in the pane is in progress, only that fix can be
   // recorded or skipped: a record can't be undone from the plugin.
   const picked = await read($, working)
@@ -478,12 +506,15 @@ async function answerOutcome(
     }
   }
   await update($, working, () => null)
-  await update($, thanksDue, () => ({ solutionId }))
+  // Nobody is thanked for a fix from Quotient.
+  if (source === 'teammate') await update($, thanksDue, () => ({ solutionId }))
   await show({ kind: 'implemented' })
   const count = await update($, implemented, current => current + 1)
   await showFixesStatus($, `${plural(count, 'fix', 'fixes')} implemented`)
   await refreshRows($)
-  return { result: RECORDED_SHOWN }
+  if (source === 'teammate') return { result: RECORDED_SHOWN }
+  const closing = await closingLine($)
+  return { result: closing === null ? RECORDED_ENDS : `${RECORDED_BEFORE_CLOSING} Write "${closing}" on its own line, then end your turn.` }
 }
 
 /**
@@ -651,14 +682,16 @@ function thanksTree({ Box, Text }: Els, shown: Extract<FixDrawn[string], { kind:
 }
 
 /**
- * Draws the fix card: the friction, a divider, the suggested fix, and the
- * file and lines it changes.
+ * Draws the fix card: the friction, a divider, the suggested fix and where it
+ * came from, and the file and lines it changes. A card for Quotient's fix
+ * also draws its title, and says teammates' fixes show up too.
  *
  * @param els - The surface's elements
  * @param card - The checked card
  * @returns The card
  */
 function cardTree({ Box, Text }: Els, card: FixCard) {
+  const isQuotient = card.source === 'quotient'
   return (
     <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1} width="100%">
       <Text bold color="error">
@@ -672,8 +705,9 @@ function cardTree({ Box, Text }: Els, card: FixCard) {
         <Text bold color="success">
           SUGGESTED FIX
         </Text>{' '}
-        <Text dimColor>· from a teammate's setup</Text>
+        <Text dimColor>{isQuotient ? '· From Quotient' : "· from a teammate's setup"}</Text>
       </Text>
+      {isQuotient && card.title !== null && <Text bold>{card.title}</Text>}
       <Text>{card.fix}</Text>
       {(card.file !== null || card.removed.length > 0 || card.added.length > 0) && (
         <Box flexDirection="column" marginTop={1}>
@@ -684,6 +718,11 @@ function cardTree({ Box, Text }: Els, card: FixCard) {
           {card.added.map(line => (
             <Text color="success">{`+ ${line}`}</Text>
           ))}
+        </Box>
+      )}
+      {isQuotient && (
+        <Box marginTop={1}>
+          <Text dimColor>{TEAMMATES_TOO}</Text>
         </Box>
       )}
     </Box>

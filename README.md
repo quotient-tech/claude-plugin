@@ -241,6 +241,10 @@ These rules also let Claude call those tools without asking. Leaving out the two
 
 Each denial, with Claude Code's reason, is in the debug log (`claude --debug`), on a line starting `quotient`. On a Team or Enterprise account, a notice that quotient's `tool.check` hook was skipped because `cc-plugin-sec-default` runs first doesn't by itself mean a call was denied. See [Permissions](docs/permissions.md) for which calls quotient makes and what each denial looks like.
 
+### A fix asks before each git command
+
+In a cloud session, a fix from Quotient that changes the repository goes on a new branch, and Claude Code asks before each git command it runs. Approve them as they come, or allow them as [Permissions](docs/permissions.md#git-commands-for-a-fix-from-quotient) says.
+
 ## Report an issue
 
 - **Get help:** if quotient keeps failing to reach Quotient, or Quotient keeps returning errors, email <support@getquotient.com>.

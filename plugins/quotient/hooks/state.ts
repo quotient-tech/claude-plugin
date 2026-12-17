@@ -69,6 +69,18 @@ export function errorText(error: unknown): string {
   }
 }
 
+/**
+ * The `source` a `list_my_frictions` call sends: `cloud` from a cloud session,
+ * so Quotient leaves out the fixes that change the operator's own computer,
+ * and none elsewhere, which Quotient reads as this machine.
+ *
+ * @param remote - The session's `CLAUDE_CODE_REMOTE`
+ * @returns The arguments to add to the call
+ */
+export function sourceArgs(remote: string | undefined): { source?: 'cloud' } {
+  return remote === 'true' ? { source: 'cloud' } : {}
+}
+
 /** One page of `list_my_frictions` with `format: "rows"`. */
 export interface RowsPage {
   frictions: FrictionRow[]
@@ -110,7 +122,9 @@ function isSolutions(value: unknown): value is SolutionRow[] {
         solution !== null &&
         typeof solution.id === 'string' &&
         typeof solution.found === 'string' &&
-        typeof solution.isImplemented === 'boolean',
+        typeof solution.isImplemented === 'boolean' &&
+        [undefined, 'teammate', 'quotient'].includes(solution.provider) &&
+        (solution.title === undefined || solution.title === null || typeof solution.title === 'string'),
     )
   )
 }

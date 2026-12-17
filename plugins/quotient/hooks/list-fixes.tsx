@@ -1,6 +1,6 @@
 // /quotient:list-fixes as a pane beside the transcript: the operator's
-// frictions that have a teammate's fix, in sections they can read, open for
-// details, pick a fix from to start /quotient:fix-friction in the main
+// frictions that have a fix to apply, from a teammate or from Quotient, in
+// sections they can read, open for details, pick a fix from to start /quotient:fix-friction in the main
 // thread, or dismiss when they don't agree it's a friction. Anything that
 // stops the pane from opening hands the command to the list-fixes skill,
 // which lists the same rows as text.
@@ -8,7 +8,7 @@ import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
 
 import type { FixInProgress, FrictionRow, FrictionView, SectionsShown, SolutionRow, TeammateTextMode } from '../types'
-import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, trialLabel } from './state'
+import { callFailure, errorText, readPage, readTrialEnded, SERVER_KEY, serverFor, sourceArgs, trialLabel } from './state'
 import { DENIED_HELP, plural, SUPPORT } from './text'
 import { IMPACT_LABELS, impactLabel } from './impact'
 
@@ -64,17 +64,17 @@ const SLOWDOWN_IMPACTS = ['TIME', 'OPERATOR_ATTENTION']
 const DETAIL_FIXED_LINES = 14
 
 const OPENED = 'Opened your frictions in a side pane'
-const NO_FIXES = "No fixes from teammates yet. They'll show up in the status line when they arrive."
-const ALL_APPLIED = "You've applied every teammate fix so far. New ones will show up in the status line when they arrive."
+const NO_FIXES = "No fixes yet. They'll show up in the status line when they arrive."
+const ALL_APPLIED = "You've applied every fix so far. New ones will show up in the status line when they arrive."
 // What readRows finds when Quotient refused for an ended trial, and what the
 // command says then should no pane replace it.
 const TRIAL_ENDED = 'trialEnded'
 const TRIAL_ENDED_TEXT = "Your company's Quotient trial has ended. Run any /quotient command for details."
 const DENIED = `The Quotient pane couldn't read your frictions because Claude Code denied its call to Quotient. Why: ${DENIED_HELP}`
 const CLOSED = 'Closed. Your fixes will be here when you come back.'
-const NOTE = 'Only frictions with a teammate fix left to apply are listed.'
+const NOTE = 'Only frictions with a fix left to apply are listed.'
 const EMPTY_SECTION = 'Nothing here.'
-const EMPTY = 'All teammate fixes applied. New ones will show up in the status line.'
+const EMPTY = 'All fixes applied. New ones will show up in the status line.'
 const LIST_HINTS = '↑↓ move · Enter open, expand or collapse · Esc close'
 const EMPTY_HINTS = 'Esc close'
 const WORKING_HINTS = 'working on 1 in the main thread'
@@ -88,7 +88,7 @@ const KEEP = 'Keep it'
 // Change a tag when its value's fields change: it declines what an earlier
 // version stored, which outlives a reload. fix.tsx declares rows and working
 // too, with the same keys and tags.
-const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-5' })
+const rows = atom({ plugin: 'quotient', key: 'rows' } as const, [], { shape: 'rows-6' })
 const view = atom({ plugin: 'quotient', key: 'view' } as const, null as FrictionView)
 // Reset each time the command lists the rows, so every section starts
 // expanded with its first few frictions.
@@ -142,10 +142,11 @@ async function readRows(
   const server = await findServer($)
   if (server === null) return null
   const list: FrictionRow[] = []
+  const from = sourceArgs(await $.env.get('CLAUDE_CODE_REMOTE'))
   let endsAt: string | null = null
   let cursor: string | null = null
   do {
-    const result = await $.mcp.call(server, 'list_my_frictions', cursor === null ? { format: 'rows' } : { format: 'rows', cursor })
+    const result = await $.mcp.call(server, 'list_my_frictions', { format: 'rows', ...from, ...(cursor === null ? {} : { cursor }) })
     if (readTrialEnded(result) !== null) return TRIAL_ENDED
     const page = readPage(result)
     if (page === null) {
@@ -269,7 +270,7 @@ function rowLabel(row: FrictionRow, section: string): string | null {
 }
 
 /**
- * Tells whether the operator has applied one of a friction's teammate fixes.
+ * Tells whether the operator has applied one of a friction's fixes.
  *
  * @param row - The friction
  * @returns Whether any of its fixes is implemented
@@ -366,7 +367,7 @@ function detailRows(row: FrictionRow, columns: number): number {
     lines(row.title, columns) +
     lines(`${row.severity} · ${impactLabel(row.impact)} · ${occurrences(row)}`, columns) +
     lines(row.description, columns) +
-    row.solutions.reduce((sum, solution) => sum + lines(solution.description ?? '', fixWidth) + 1, 0)
+    row.solutions.reduce((sum, solution) => sum + lines(fixSummary(solution), fixWidth) + 1, 0)
   return Math.min(total, MAX_DETAIL_ROWS)
 }
 
@@ -388,7 +389,7 @@ async function backToList($: EngineInterface, id: string): Promise<void> {
 }
 
 /**
- * Starts the main-thread flow for a teammate's fix: the pane goes back to
+ * Starts the main-thread flow for a fix: the pane goes back to
  * the list, with the friction's row outlined, and hands the keyboard to the
  * prompt. A pane keeps the keyboard until it closes, so it is closed and
  * opened again without focus.
@@ -403,7 +404,8 @@ async function useFix($: EngineInterface, row: FrictionRow, solution: SolutionRo
   await update($, view, () => ({ id: row.id, isDetails: false }))
   await $.ui.close({ id: PANE })
   await openPane($, { rows: await listRows($), focus: false })
-  $.ui.log(`Using a teammate's fix for "${row.title}"`)
+  const from = solution.provider === 'quotient' ? "Quotient's" : "a teammate's"
+  $.ui.log(`Using ${from} fix for "${row.title}"`)
   await $.command.run({ command: FIX_COMMAND, args: `${row.id} ${solution.id}` })
 }
 
@@ -633,7 +635,18 @@ function rowTree(
 }
 
 /**
- * Draws one teammate's fix in the details: a numbered option the operator
+ * The line a fix is listed by: a fix from Quotient's title, or else its
+ * description.
+ *
+ * @param solution - The fix
+ * @returns The line's text
+ */
+function fixSummary(solution: SolutionRow): string {
+  return (solution.provider === 'quotient' ? solution.title : null) ?? solution.description ?? 'A prompt only'
+}
+
+/**
+ * Draws one fix in the details: a numbered option the operator
  * can pick while the fix is still to implement, else a plain line.
  *
  * @param els - The surface's elements
@@ -657,8 +670,9 @@ function fixTree(
   },
 ) {
   const { solution, number, isPickable, isRecommended, hasFocus, onPress } = options
-  const summary = solution.description ?? 'A prompt only'
-  const note = solution.isImplemented ? `implemented · found ${solution.found}` : `found ${solution.found}`
+  const summary = fixSummary(solution)
+  const found = solution.isImplemented ? `implemented · found ${solution.found}` : `found ${solution.found}`
+  const note = solution.provider === 'quotient' ? `from Quotient · ${found}` : found
   return (
     <Box flexDirection="column">
       {!isPickable ? (
@@ -706,7 +720,7 @@ export const registerListFixes: Register = on => {
     const { list, trialEndsAt: endsAt } = found
     if (list.length === 0) return { text: NO_FIXES }
     // The pane lists only work left to do: a friction leaves it once no
-    // teammate fix is left to apply.
+    // fix is left to apply.
     const fixable = list.filter(row => row.isFixable)
     if (fixable.length === 0) return { text: ALL_APPLIED }
 
@@ -886,7 +900,7 @@ export const registerListFixes: Register = on => {
         </Box>
         <Box flexDirection="column" marginTop={1}>
           <Text bold color="success">
-            FIXES FROM TEAMMATES
+            FIXES
           </Text>
           {row.solutions.map((solution, i) =>
             fixTree(els, {

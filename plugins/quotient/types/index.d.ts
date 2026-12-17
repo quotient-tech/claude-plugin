@@ -1,7 +1,11 @@
-/** A teammate's solution to one of the operator's frictions, as the pane shows it. */
+/** A teammate's or Quotient's solution to one of the operator's frictions, as the pane shows it. */
 export type SolutionRow = {
   /** Only for starting fix-friction with this solution; never drawn. */
   id: string
+  /** Who offers it; a Quotient that predates providers sends none, which reads as a teammate. */
+  provider?: 'teammate' | 'quotient'
+  /** A fix from Quotient's title; absent on a teammate's fix. */
+  title?: string | null
   description: string | null
   found: string
   isImplemented: boolean
@@ -42,6 +46,9 @@ export type FixInProgress = { frictionId: string; solutionId: string } | null
 export type FixCard = {
   friction: string
   fix: string
+  /** Who offers the fix; a card for Quotient's fix also draws its title. */
+  source: 'teammate' | 'quotient'
+  title: string | null
   file: string | null
   removed: string[]
   added: string[]

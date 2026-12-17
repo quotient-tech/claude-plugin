@@ -1,12 +1,12 @@
-// A status line entry that counts the operator's frictions with a teammate's
-// fix they haven't seen yet, and names the command that shows them. It reads
+// A status line entry that counts the operator's frictions with a fix from a
+// teammate or from Quotient that they haven't seen yet, and names the command that shows them. It reads
 // `list_my_frictions` as `json` only: the `rows` and `table` formats record
 // the fixes they list as seen, which would clear the very markers this counts.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, McpToolResult, Register } from 'claude-code'
 
 import type { StatusParts } from '../types'
-import { callFailure, errorText, SERVER_KEY, serverFor, statusLine } from './state'
+import { callFailure, errorText, SERVER_KEY, serverFor, sourceArgs, statusLine } from './state'
 
 type On = Parameters<Register>[0]
 
@@ -41,9 +41,9 @@ type FixState = { isOwn: boolean; implementedAt: string | null; viewedAt: string
 export type FixFriction = { isDismissed: boolean; solutions: FixState[] }
 
 /**
- * The status line part for a count of frictions with new teammate fixes.
+ * The status line part for a count of frictions with new fixes.
  *
- * @param count - Frictions with at least one new teammate fix, or null when
+ * @param count - Frictions with at least one new fix, or null when
  *   the count couldn't be read
  * @returns The part's text, or null when it has none
  */
@@ -53,7 +53,8 @@ export function fixStatusText(count: number | null): string | null {
 }
 
 /**
- * Counts the frictions with a teammate's fix the operator has neither seen
+ * Counts the frictions with a fix that isn't the operator's own, from a
+ * teammate or from Quotient, that they have neither seen
  * nor implemented, leaving out any friction they've already fixed some way,
  * and the frictions and fixes they dismissed.
  *
@@ -142,7 +143,7 @@ export function readFixPage(result: McpToolResult): { frictions: FixFriction[]; 
 }
 
 /**
- * Reads how many of the operator's frictions have a new teammate fix,
+ * Reads how many of the operator's frictions have a new fix,
  * across every page.
  *
  * @param $ - The engine
@@ -153,10 +154,11 @@ export function readFixPage(result: McpToolResult): { frictions: FixFriction[]; 
 async function readCount($: EngineInterface): Promise<number | null> {
   const server = serverFor(await $.mcp.connect(SERVER_KEY))
   if (server === null) return null
+  const from = sourceArgs(await $.env.get('CLAUDE_CODE_REMOTE'))
   let count = 0
   let cursor: string | null = null
   do {
-    const args: Record<string, string> = { format: 'json', status: 'withTeammateFix' }
+    const args: Record<string, string> = { format: 'json', status: 'open', ...from }
     if (cursor !== null) args.cursor = cursor
     const result = await Promise.race([
       $.mcp.call(server, 'list_my_frictions', args),
