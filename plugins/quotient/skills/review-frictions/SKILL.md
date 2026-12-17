@@ -2,7 +2,7 @@
 name: review-frictions
 description: Look through your recent Claude Code sessions for agent friction Quotient doesn't have yet and send each new friction to Quotient, then review your own unresolved Quotient frictions against those sessions and your current setup, and record one review per friction, including the ones you already fixed and the ones that no longer apply.
 when_to_use: When asked to review, audit or clean up your own Quotient frictions, to check which of them are already fixed, or to find new frictions since setup.
-allowed-tools: mcp__plugin_quotient_agex__list_my_frictions, mcp__claude_ai_Quotient__list_my_frictions, mcp__plugin_quotient_agex__submit_friction, mcp__claude_ai_Quotient__submit_friction, mcp__plugin_quotient_agex__submit_review, mcp__claude_ai_Quotient__submit_review, mcp__plugin_quotient_agex__complete_daily_run, mcp__claude_ai_Quotient__complete_daily_run, mcp__quotient__review_sessions, mcp__quotient__review_digest
+allowed-tools: mcp__plugin_quotient_agex__list_my_frictions, mcp__claude_ai_Quotient__list_my_frictions, mcp__plugin_quotient_agex__submit_friction, mcp__claude_ai_Quotient__submit_friction, mcp__plugin_quotient_agex__submit_review, mcp__claude_ai_Quotient__submit_review, mcp__plugin_quotient_agex__complete_daily_run, mcp__claude_ai_Quotient__complete_daily_run, mcp__plugin_quotient_agex__record_reviewed_sessions, mcp__claude_ai_Quotient__record_reviewed_sessions, mcp__quotient__review_sessions, mcp__quotient__review_digest
 ---
 
 ## If the trial has ended
@@ -57,7 +57,9 @@ quotient lists the sessions and gives you a short digest of each, so you never l
 - Call `mcp__quotient__review_sessions` with `since`, the time the sessions you need were modified after. It lists them newest first, by project folder, at most 14 days old. It already leaves out this session, the sessions that ran one of quotient's own skills, the ones from temporary folders, and the ones that hold teammates' fixes.
 - It lists at most 40 sessions a page. When its reply says more sessions remain, read the ones listed, then call it again with the same `since` and the `page` it names, until none remain.
 - Call `mcp__quotient__review_digest` with each listed session's name to read it: its prompts, errors, refusals, interrupts, repeated calls and large results, each with its transcript line. Judge each session from its digest alone. When quotient refuses one, skip it.
+- Read every session's digest yourself, in this session. Don't hand sessions to other agents or background tasks: quotient's review tools stop answering as soon as your turn ends, so a session left to another agent goes unread. Ask for several digests at once instead.
 - Cite a session's evidence by the digest's line numbers, in your own words. A digest you already read in this run needn't be read again.
+- When the review is done, before its Summary, or before `complete_daily_run` in a daily run, call `record_reviewed_sessions` with `sessions`: the name of every session you read through `review_digest` in this run, in either part, as `review_sessions` lists it, leaving out any quotient refused. Call it even when you found nothing: Quotient counts each friction's sessions out of these.
 
 The auto-memories in a project folder aren't transcripts: read them with Read.
 
@@ -67,11 +69,11 @@ In a Claude Code cloud session, skip this section: the cloud machine holds none 
 
 Find the frictions the operator's agents ran into since the last review that Quotient doesn't have yet, so teammates' agents can look for fixes.
 
-Call `review_sessions` with `since` set to the latest `lastReviewedAt` among all the operator's frictions, or to 14 days ago when none of them has one. Read every session it lists, through `review_digest`, before submitting anything, so each friction is sent once.
+Call `review_sessions` with `since` set to the later of the latest `lastReviewedAt` among all the operator's frictions and `lastSetupStartedAt` from `list_my_frictions`, or to 14 days ago when neither has a time. Setup has already looked for new frictions in every session changed before `lastSetupStartedAt`. Read every session it lists, through `review_digest`, before submitting anything, so each friction is sent once.
 
 Look for the categories under Agent Experiences in the friction rules below. Then compare each finding with the operator's frictions:
 - When it is the same problem as a dismissed friction, leave it out, whichever sessions it appeared in: the operator said it isn't a friction.
-- When it is clearly the same problem as an open friction, leave it out, even if you would word it differently: teammates are already looking for its fix.
+- When it is clearly the same problem as an open friction, don't submit it as a new friction, even if you would word it differently: teammates are already looking for its fix. Send it to `submit_friction` with that friction's `id` as `frictionId`, its `occurrences` in the sessions this review read, and its other fields as for a new friction. Quotient records where it appeared again and leaves that friction as it is.
 - When it is the same problem as a resolved friction, compare its sessions with when that friction was resolved, the earliest `implementedAt` among its `solutions`. When it appeared in a session newer than that, the problem came back: submit it as a new friction, with the most recent of those sessions. When it appeared only in older sessions, leave it out: those sessions are from before the fix.
 - When you aren't sure it's the same problem, submit it.
 
@@ -80,13 +82,17 @@ For each friction left, call `submit_friction` with these fields:
 - `title`: a few words naming the friction, for a list, such as `Lint fails in CI after passing on commit`. Say what goes wrong, not the fix
 - `description`: the friction in 1-2 sentences. End with what it cost and which sessions it reaches, such as `About 15 minutes and 25 tool calls in each new worktree.`
 - `frequency`: roughly how often it has been occurring, starting with the number of sessions it appeared in, such as `3 sessions over two days`
-- `affectedSessionCount`: that number of sessions it appeared in, as a whole number of at least 1, such as `3`
+- `affectedSessionCount`: that number of sessions it appeared in, as a whole number of at least 1, such as `3`. It equals the number of entries in its `occurrences`
 - `reviewedSessionCount`: how many sessions this review read in all, less the ones it skipped. It is the same for every friction of this review, and never smaller than `affectedSessionCount`
 - `impact`: the kind of harm the friction did, as Impact in the friction rules says
 - `severity`: the friction's overall priority, as Severity in the friction rules says
 - `tags`: tag keywords describing the friction
 - `category`: the friction's category id from Agent Experiences
 - `origin`: `"review"`
+- `occurrences`: one entry for each session this review read that the friction appeared in, the most recent one included. For a resolved friction that came back, only the sessions newer than its fix count: leave out the ones from before the earliest `implementedAt`. Send one entry per session. Never put two sessions in one entry, and never send the same session twice. Give each entry these fields:
+  - `sessionId`: the session's name, as `review_sessions` lists it
+  - `occurredAt`: when the session started, from its digest's header
+  - `count`: how many times the friction appeared in that session
 
 Leave out `runId` and `repository`.
 
@@ -121,6 +127,8 @@ For each friction, write one review with these fields:
 - `outcome`: `fixed`, `no-longer-applies` or `open`
 - `description`: for `fixed`, what was changed and where, in 1-2 sentences; for `no-longer-applies`, why it can't happen any more; for `open`, leave it out. Teammates and the operator read it: write it as What teammates see says
 - `source`: `"local"`
+
+When a session newer than the friction's `lastReviewedAt`, or its `discoveredAt` when it has never been reviewed, shows the friction still happening, first call `submit_friction` with its `id` as `frictionId`, an `occurrences` entry for each of those sessions, and its other fields as New frictions lists them. Quotient records where it appeared again and leaves the friction as it is.
 
 When you finish a friction, call `submit_review` with its review before starting the next friction. Its reply has the review's `outcome`. If it returns an error, show its text exactly apart from any id, then write "If this keeps happening, email support@getquotient.com." on its own line, and stop: the frictions you haven't reviewed are offered again in the next run.
 

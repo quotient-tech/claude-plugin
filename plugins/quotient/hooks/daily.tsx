@@ -32,7 +32,7 @@ export const CLAIMED_KEY = 'dailyRunsClaimed'
 // rules would let through, and any read outside what the run needs.
 export const TOOLS: Record<Kind, string[]> = {
   'find-solutions': ['list_teammate_frictions', 'submit_solutions', 'submit_solution', 'complete_daily_run'],
-  'review-frictions': ['list_my_frictions', 'submit_friction', 'submit_review', 'complete_daily_run'],
+  'review-frictions': ['list_my_frictions', 'submit_friction', 'submit_review', 'record_reviewed_sessions', 'complete_daily_run'],
 }
 // The tools quotient's hooks register that each run may call, by full name.
 export const OWN_TOOLS: Record<Kind, string[]> = {
