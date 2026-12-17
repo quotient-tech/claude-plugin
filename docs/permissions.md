@@ -4,7 +4,7 @@ How quotient's calls to Quotient go through your Claude Code permission settings
 
 ## Which calls quotient makes
 
-Some of quotient's work runs outside any skill: the `/quotient:list-fixes` pane, recording or dismissing a fix, dismissing a friction from the pane, the daily runs, the invite link after `/quotient:setup`'s summary, the token usage it sends, the status line's count of frictions with a teammate's fix and the thank-yous teammates send you. Claude Code puts each of those calls to Quotient through your permission settings, like any tool call, and quotient approves none of them. Claude Code runs each call unless a rule in your settings or a hook asks or denies it.
+Some of quotient's work runs outside any skill: the `/quotient:list-fixes` pane, recording or dismissing a fix, dismissing a friction from the pane, the daily runs, the invite link after `/quotient:setup`'s summary, the token usage it sends, the status line's count of frictions with a fix to apply and the thank-yous teammates send you. Claude Code puts each of those calls to Quotient through your permission settings, like any tool call, and quotient approves none of them. Claude Code runs each call unless a rule in your settings or a hook asks or denies it.
 
 ## Background calls
 
@@ -40,6 +40,31 @@ The `plugin_quotient_agex` names are the plugin's own server and the `claude_ai_
 The daily runs make two calls of their own when an interactive local session starts: `claim_daily_run` asks Quotient whether a run is due, and `complete_daily_run` marks a claimed run failed when it can't start. Once this machine has claimed a run, quotient doesn't call `claim_daily_run` for that run again for 24 hours, even if the run then fails to start. A check that finds the run not due yet, or that Claude Code denies, is asked again at the next session's start, so without these rules you can still see a run's prompt more than once a day. The `claim_daily_run` and `complete_daily_run` rules in the block above let them start without asking. Cloud sessions start no daily runs, so these need no `claude_ai_Quotient` rules.
 
 Once `/quotient:setup` shows its summary, quotient calls `get_invite_link` for your company's invite link and shows it under the summary. In an interactive session it also calls it when the session starts and every 15 minutes, to learn whether to remind you to invite a teammate. The call only reads the link, the company's name, its number of members, the Invite page's address and whether the reminder is due. The two `get_invite_link` rules above let it run without asking.
+
+## Git commands for a fix from Quotient
+
+In a Claude Code cloud session, `/quotient:fix-friction` puts a fix from Quotient that changes the repository on a new branch, so the change can be reviewed in a pull request. It runs these git commands, and quotient doesn't approve them for you:
+
+- `git switch -c quotient-fix/<name>`, before the edit
+- `git add` and `git commit` for the files the fix changed
+- `git push -u origin quotient-fix/<name>`, only when you choose to open a pull request
+
+Claude Code asks before each one, so in a session you're watching, approve them as they come. If a command is refused, the skill says which step didn't run, and if the branch couldn't be made it changes nothing. To have them run without asking, add these rules to the `permissions.allow` list of your settings:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(git switch -c quotient-fix/*)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push -u origin quotient-fix/*)"
+    ]
+  }
+}
+```
+
+The `git add` and `git commit` rules let Claude stage and commit any files without asking, in any session, not only for a fix.
 
 ## When a call is denied
 

@@ -613,6 +613,27 @@ test("fix-friction: applies a fix from Quotient where its scope says", () => {
   assert.match(step9, /call it with the solution's `id` and `outcome` "applied", and with `source` as in step 7/);
 });
 
+// fix-friction pre-approves no git command, so in a cloud session each one
+// can be refused, and a fix must never land on the branch the session is on.
+test("fix-friction: when a git command is refused, never edits off its new branch, and says which step didn't run", () => {
+  const { data, body } = skill("fix-friction");
+  assert.ok(!bashRules(data["allowed-tools"]).some((rule) => rule.startsWith("git")));
+  const step9 = body.split("\n9. ")[1]!.split("\n10. ")[0]!;
+  assert.match(step9, /If `git switch -c` is refused or fails, change nothing, say the fix wasn't applied because its branch couldn't be made, and stop without recording it/);
+  assert.match(step9, /If a later git command is refused or fails, say the edit is in place on the branch and which step didn't run, then go on to record the fix/);
+});
+
+test("docs: say which git commands a fix from Quotient runs in a cloud session, and how to allow them", () => {
+  const permissions = readFileSync(join(import.meta.dirname, "..", "docs", "permissions.md"), "utf8");
+  const section = permissions.slice(permissions.indexOf("## Git commands for a fix from Quotient"));
+  for (const rule of ["Bash(git switch -c quotient-fix/*)", "Bash(git add *)", "Bash(git commit *)", "Bash(git push -u origin quotient-fix/*)"]) {
+    assert.ok(section.includes(`"${rule}"`), rule);
+  }
+  assert.match(section, /quotient doesn't approve them for you/);
+  const readme = readFileSync(join(import.meta.dirname, "..", "README.md"), "utf8");
+  assert.match(readme, /\(docs\/permissions\.md#git-commands-for-a-fix-from-quotient\)/);
+});
+
 test("fix-friction: offers no thank-you for a fix from Quotient", () => {
   const step10 = skill("fix-friction").body.split("\n10. ")[1]!;
   assert.match(step10, /For a fix from Quotient, offer no thank-you and don't call `fix_thanks` or `send_thank_you`/);
