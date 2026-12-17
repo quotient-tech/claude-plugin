@@ -555,7 +555,7 @@ test("setup: starts or resumes the run before the long analysis starts", () => {
 test("setup: sends each batch's frictions in one submit_frictions call, each friction with submit_friction's fields", () => {
   const { body } = skill("setup");
   const section = body.slice(body.indexOf("## Friction\n"), body.indexOf("## What teammates see"));
-  for (const field of ["runId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin"]) {
+  for (const field of ["runId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin", "occurrences"]) {
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
   assert.ok(section.includes('- `origin`: `"setup"`'));
@@ -593,6 +593,22 @@ test("setup: sends an update to a friction with every field, as well as its fric
   assert.match(section, /An update to a friction already submitted carries every field above, as a new one does, and its `frictionId`\./);
 });
 
+// Quotient records a friction once for each session it appeared in, so setup
+// sends the sessions themselves rather than only how many there were, and
+// never merges or repeats one.
+test("setup: sends one occurrence per session a friction appeared in, and an update only its batch's sessions", () => {
+  const { body } = skill("setup");
+  const section = body.slice(body.indexOf("## Friction"), body.indexOf("## What teammates see"));
+  assert.match(section, /- `occurrences`: one entry for each session or routine run in this batch that the friction appeared in/);
+  assert.match(section, /- `sessionId`: the source's id/);
+  assert.match(section, /- `occurredAt`: when the source started, from its digest's header/);
+  assert.match(section, /- `count`: how many times the friction appeared in that source/);
+  assert.match(section, /Send one entry per source\. Never put two sources in one entry, and never send the same source twice for one friction\./);
+  assert.match(section, /It equals the number of sessions and routine runs you have sent in its `occurrences`, in this call and earlier ones/);
+  assert.match(section, /Its `occurrences` hold only this batch's sources: Quotient adds them to the ones already sent\./);
+  assert.match(section, /Never move a source from one friction to another, and never add a source a reviewer didn't list under that friction\./);
+});
+
 // Severity counts the sessions a friction appeared in, which an update raises.
 test("setup: rates an updated friction's severity again with its new count", () => {
   const { body } = skill("setup");
@@ -604,7 +620,7 @@ test("setup: rates an updated friction's severity again with its new count", () 
 // batches: it reports what each occurrence cost, and setup sets the severity.
 test("setup: rates impact and severity itself, from what the reviewers report each occurrence cost", () => {
   const { body } = skill("setup");
-  assert.ok(body.includes("the frictions they found, each with its category id, evidence and what each occurrence cost,"));
+  assert.ok(body.includes("They give each friction they found once, with its category id, evidence and what each occurrence cost, and under it the sources in their batch it appeared in,"));
   assert.ok(body.includes("Set each friction's `impact` and `severity` yourself, from their reports and the run's counts."));
 });
 
@@ -672,7 +688,7 @@ test("setup: counts the sessions each friction appeared in against every source 
   assert.match(body, /send its `frictionId` with the new frequency, `affectedSessionCount`, impact and severity, and `reviewedSessionCount` set to this run's total/);
   assert.match(body, /The start message's counts already leave out every session you skip/);
   assert.match(body, /leaving out the sessions listed below/);
-  assert.ok(body.includes("update the matching friction already submitted (its frequency, `affectedSessionCount`, impact and severity, and `reviewedSessionCount` set to this run's total)"));
+  assert.ok(body.includes("update the matching friction already submitted (its frequency, `affectedSessionCount`, impact and severity, `reviewedSessionCount` set to this run's total, and `occurrences` for this batch's sources)"));
 });
 
 test("setup: resumes an unfinished run from the progress Quotient recorded", () => {
@@ -863,7 +879,9 @@ test("setup-reviewer: reads only through setup_digest, and only reports back", (
   assert.match(body, /call `mcp__quotient__setup_digest` with each source's name/i);
   assert.match(body, /You can't read a transcript itself: judge each source from its digest alone/);
   assert.match(body, /never submit frictions, record progress or start other agents/i);
-  assert.match(body, /its id, the frictions you found, each with evidence cited by the digest's line numbers/);
+  assert.match(body, /Report back each friction you found once: its title, its category id from Agent Experiences/);
+  assert.match(body, /Under it, list every source in your batch it appeared in, each with its id, when it started, as its digest's header gives it, how many times the friction appeared there, and evidence cited by the digest's line numbers/);
+  assert.match(body, /Then list every source you reviewed by its id, marking each with nothing found as clean/);
   assert.match(body, /`matches: <title>`/);
   assert.match(body, /anything that clearly worked well for the agent, with evidence/);
   assert.ok(body.includes("its category id from Agent Experiences, what harm it did, and what each occurrence cost in minutes, tool calls or characters of tool results, as the digest shows"));
