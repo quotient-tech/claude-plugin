@@ -98,7 +98,7 @@ const SKILL_TOOLS: Record<string, string[]> = {
   dismissed: ["list_my_frictions", "dismiss_frictions", "dismiss_solutions"],
   "fix-friction": ["list_my_frictions", "mark_solution_implemented", "dismiss_solutions", "send_thank_you"],
   "list-fixes": ["list_my_frictions", "dismiss_frictions"],
-  "review-frictions": ["list_my_frictions", "submit_friction", "submit_review", "complete_daily_run"],
+  "review-frictions": ["list_my_frictions", "submit_friction", "submit_review", "record_reviewed_sessions", "complete_daily_run"],
   setup: ["start_setup_run", "record_setup_progress", "submit_frictions", "finish_setup_run", "list_teammate_frictions"],
 };
 
@@ -1217,10 +1217,12 @@ test("review-frictions: looks for new frictions before reviewing the open ones",
   assert.ok(body.indexOf("## Open frictions") < body.indexOf("## Review"));
 });
 
-test("review-frictions: reads sessions since the latest review, at most 14 days back, and all of them before submitting", () => {
+test("review-frictions: reads sessions since the latest review or setup, at most 14 days back, and all of them before submitting", () => {
   const { body } = skill("review-frictions");
   const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
-  assert.match(section, /Call `review_sessions` with `since` set to the latest `lastReviewedAt` among all the operator's frictions, or to 14 days ago when none of them has one/);
+  // Setup already looked for new frictions in the sessions before it started,
+  // so the first review after it starts there rather than 14 days back.
+  assert.match(section, /Call `review_sessions` with `since` set to the later of the latest `lastReviewedAt` among all the operator's frictions and `lastSetupStartedAt` from `list_my_frictions`, or to 14 days ago when neither has a time/);
   assert.match(section, /Read every session it lists, through `review_digest`, before submitting anything, so each friction is sent once/);
 });
 
@@ -1241,10 +1243,11 @@ test("review-frictions: never reviews a dismissed friction, and never sends one 
   assert.match(open, /leaving out any with a `dismissedAt`/);
 });
 
-test("review-frictions: leaves out a finding that matches an open friction, and sends one that came back as new", () => {
+test("review-frictions: sends a finding that matches an open friction by that friction's id, and one that came back as new", () => {
   const { body } = skill("review-frictions");
   const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
-  assert.match(section, /When it is clearly the same problem as an open friction, leave it out/);
+  assert.match(section, /When it is clearly the same problem as an open friction, don't submit it as a new friction/);
+  assert.match(section, /Send it to `submit_friction` with that friction's `id` as `frictionId`, its `occurrences` in the sessions this review read/);
   assert.match(section, /When you aren't sure it's the same problem, submit it/);
 });
 
@@ -1261,7 +1264,7 @@ test("review-frictions: sends a match with a resolved friction only when it appe
 test("review-frictions: submits each new friction in submit_friction's shape, from its most recent session", () => {
   const { body } = skill("review-frictions");
   const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
-  for (const field of ["sessionId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin"]) {
+  for (const field of ["sessionId", "title", "description", "frequency", "affectedSessionCount", "reviewedSessionCount", "impact", "severity", "tags", "category", "origin", "occurrences"]) {
     assert.ok(section.includes(`- \`${field}\`:`), `${field} isn't a friction field`);
   }
   assert.ok(section.includes('- `origin`: `"review"`'));
@@ -1270,6 +1273,45 @@ test("review-frictions: submits each new friction in submit_friction's shape, fr
   assert.match(section, /never smaller than `affectedSessionCount`/);
   assert.match(section, /Leave out `runId` and `repository`/);
   assert.match(section, /Say what goes wrong, not the fix/);
+});
+
+// Quotient records a friction once for each session it appeared in, so the
+// review sends every session it found the friction in, not only the most
+// recent one, and never merges or repeats one.
+test("review-frictions: sends one occurrence per session a new friction appeared in", () => {
+  const { body } = skill("review-frictions");
+  const section = body.slice(body.indexOf("## New frictions"), body.indexOf("## Friction rules"));
+  assert.match(section, /- `occurrences`: one entry for each session this review read that the friction appeared in, the most recent one included/);
+  assert.match(section, /- `sessionId`: the session's name, as `review_sessions` lists it/);
+  assert.match(section, /- `occurredAt`: when the session started, from its digest's header/);
+  assert.match(section, /- `count`: how many times the friction appeared in that session/);
+  assert.match(section, /Send one entry per session\. Never put two sessions in one entry, and never send the same session twice\./);
+  assert.match(section, /It equals the number of entries in its `occurrences`/);
+});
+
+// Quotient counts a friction's share of sessions out of the sessions reviews
+// read, so every review reports them all, those where it found nothing
+// included, whether it runs daily or by hand.
+test("review-frictions: records every session it read, at the end of every review", () => {
+  const { body } = skill("review-frictions");
+  assert.match(body, /When the review is done, before its Summary, or before `complete_daily_run` in a daily run, call `record_reviewed_sessions` with `sessions`: the name of every session you read through `review_digest` in this run/);
+  assert.match(body, /Call it even when you found nothing/);
+});
+
+// The review's tools answer only while the main agent's turn is going, so a
+// session handed to a background agent is refused once that turn ends and
+// goes unread.
+test("review-frictions: reads every digest itself, never through other agents", () => {
+  const { body } = skill("review-frictions");
+  assert.match(body, /Read every session's digest yourself, in this session\. Don't hand sessions to other agents or background tasks/);
+});
+
+// A friction still happening in newer sessions appeared there again, so the
+// review records those sessions against it before reviewing it.
+test("review-frictions: records where an open friction still happens, by its id, before reviewing it", () => {
+  const { body } = skill("review-frictions");
+  const review = body.slice(body.indexOf("## Review"), body.indexOf("## What teammates see"));
+  assert.match(review, /shows the friction still happening, first call `submit_friction` with its `id` as `frictionId`, an `occurrences` entry for each of those sessions/);
 });
 
 test("review-frictions: takes impact and severity from the friction rules, and puts the cost and reach in the description", () => {

@@ -809,7 +809,7 @@ test("while review-frictions runs, only its own Quotient tools may run", async (
   engine(on)
   await $.command.run({ ...COMMAND, command: 'quotient:review-frictions' })
 
-  for (const tool of ['list_my_frictions', 'submit_friction', 'submit_review', 'complete_daily_run']) {
+  for (const tool of ['list_my_frictions', 'submit_friction', 'submit_review', 'record_reviewed_sessions', 'complete_daily_run']) {
     expect(await check($, `${AGEX}${tool}`, {})).toBe('allow')
     expect(await check($, `mcp__claude_ai_Quotient__${tool}`, {})).toBe('allow')
   }

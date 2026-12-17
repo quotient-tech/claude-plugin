@@ -23,7 +23,7 @@ export const SETUP_SHELL_COMMANDS = ['echo "cloud session: ${CLAUDE_CODE_REMOTE-
 // match its skill's allowed-tools.
 export const LOCKED_QUOTIENT_TOOLS = {
   setup: ['start_setup_run', 'list_teammate_frictions', 'record_setup_progress', 'submit_frictions', 'finish_setup_run'],
-  'review-frictions': ['list_my_frictions', 'submit_friction', 'submit_review', 'complete_daily_run'],
+  'review-frictions': ['list_my_frictions', 'submit_friction', 'submit_review', 'record_reviewed_sessions', 'complete_daily_run'],
 } as const
 // Starts the line that tells a sandboxed agent where the operator's Claude
 // Code config folder is, which `~` can't: `CLAUDE_CONFIG_DIR` may move it.
