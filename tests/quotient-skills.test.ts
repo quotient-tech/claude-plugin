@@ -617,6 +617,15 @@ test("fix-friction: offers no thank-you for a fix from Quotient", () => {
   assert.match(step10, /For a fix from Quotient, offer no thank-you and don't call `fix_thanks` or `send_thank_you`/);
 });
 
+// A fix from Quotient counts wherever a teammate's does, so no skill that
+// lists, counts or restores fixes may say it must come from a teammate.
+test("no skill that reads the operator's fixes calls them teammate fixes", () => {
+  for (const name of ["fix-friction", "list-fixes", "review-frictions", "dismissed"]) {
+    const { data, body } = skill(name);
+    assert.doesNotMatch(`${data.description}\n${body}`, /teammate fix|teammate solution/i, name);
+  }
+});
+
 test("setup: only the operator can start it", () => {
   assert.equal(skill("setup").data["disable-model-invocation"], "true");
 });
@@ -1086,13 +1095,24 @@ test("list-fixes: only the operator can start it", () => {
   assert.equal(skill("list-fixes").data["disable-model-invocation"], "true");
 });
 
-test("list-fixes: injects nothing, and is allowed only list_my_frictions and dismiss_frictions", () => {
+// In a cloud session the table leaves out fixes for the operator's own
+// computer, which fix-friction wouldn't offer there.
+test("list-fixes: injects only the cloud line, and is allowed only it, list_my_frictions and dismiss_frictions", () => {
   const { data, body } = skill("list-fixes");
-  assert.deepEqual(injected(body), []);
+  assert.deepEqual(injected(body), ['echo "cloud session: ${CLAUDE_CODE_REMOTE-false}"']);
   assert.equal(
     data["allowed-tools"],
-    "mcp__plugin_quotient_agex__list_my_frictions, mcp__claude_ai_Quotient__list_my_frictions, mcp__plugin_quotient_agex__dismiss_frictions, mcp__claude_ai_Quotient__dismiss_frictions",
+    'mcp__plugin_quotient_agex__list_my_frictions, mcp__claude_ai_Quotient__list_my_frictions, mcp__plugin_quotient_agex__dismiss_frictions, mcp__claude_ai_Quotient__dismiss_frictions, Bash(echo "cloud session: ${CLAUDE_CODE_REMOTE-false}")',
   );
+  assert.match(body, /with `source: "cloud"` when the "cloud session" line above says `true`/);
+});
+
+// Released plugins match the empty reply by these opening words, so the
+// server keeps them while adding Quotient's fixes after them.
+test("list-fixes: shows the empty reply by its opening words, and says fixes come from teammates or from Quotient", () => {
+  const { data, body } = skill("list-fixes");
+  assert.match(body, /If the reply starts with `No frictions with a solution from a teammate`, show it exactly as it is and stop/);
+  assert.match(data.description ?? "", /a fix from a teammate or from Quotient/);
 });
 
 test("list-fixes: asks for the table before anything else", () => {
@@ -1109,7 +1129,7 @@ test("list-fixes: never shows the row ids it reads a picked number's friction fr
   assert.match(body, /Never show the row ids/);
 });
 
-test("list-fixes: shows only the frictions with a teammate fix left to apply, keeping their numbers", () => {
+test("list-fixes: shows only the frictions with a fix left to apply, keeping their numbers", () => {
   const { body } = skill("list-fixes");
   assert.match(body, /leave out each numbered friction whose number isn't listed under "Row ids"/);
   assert.match(body, /Keep the numbers the table gives each friction; don't renumber/);
@@ -1121,10 +1141,10 @@ test("list-fixes: asks which friction to work on, by its number, from the rows t
   assert.ok(
     body.includes('"Which friction do you want to work on? Reply with its number, \\"dismiss\\" and its number if it isn\'t a friction, or \\"none\\"."'),
   );
-  assert.match(body, /If "Row ids" lists `none`, say none of your frictions has a teammate fix left to implement .* and stop/);
+  assert.match(body, /If "Row ids" lists `none`, say none of your frictions has a fix left to implement .* and stop/);
   assert.match(body, /"none".*nothing was changed/);
   assert.match(body, /A number listed under "Row ids": go to step 5 with that row's id/);
-  assert.match(body, /A number that isn't under "Row ids", alone or after "dismiss": say that friction has no teammate fix to implement, and ask again/);
+  assert.match(body, /A number that isn't under "Row ids", alone or after "dismiss": say that friction has no fix to implement, and ask again/);
 });
 
 test("list-fixes: dismisses a friction only after the operator confirms, and says how to restore it", () => {
@@ -1149,7 +1169,8 @@ test("dismissed: reads every page of the operator's frictions, and never reads o
   assert.match(body, /Before anything else, call `list_my_frictions` with `format: "json"` and `status: "all"`/);
   assert.match(body, /While its `nextCursor` isn't null, call it again with `cursor` set to that value/);
   assert.match(body, /never read or show its `description` or `prompt`, even when the reply holds them/);
-  assert.match(body, /list each dismissed fix as "A teammate's fix for" and its friction's `title`/);
+  assert.match(body, /list each dismissed fix as "A fix from Quotient for" when its `provider` is `quotient`, and otherwise "A teammate's fix for", and its friction's `title`/);
+  assert.match(body, /A fix that isn't your own reaches this skill without its text/);
 });
 
 test("dismissed: lists dismissed frictions, and dismissed teammates' fixes on frictions that aren't dismissed", () => {
@@ -1313,7 +1334,7 @@ test("review-frictions: sends one review per friction with every field submit_re
   assert.ok(!/teammate-fix|solutionId/.test(body));
   assert.ok(body.includes('- `source`: `"local"`'));
   assert.ok(!body.includes("reviewStartedAt"), "submit_review has no reviewStartedAt");
-  assert.match(body, /shows only `isOwn` and `implementedAt`: this review never reads what teammates' fixes say/);
+  assert.match(body, /A fix that isn't your own \(a teammate's or Quotient's\), a solution whose `isOwn` is false, shows only `isOwn`, `implementedAt` and `provider`: this review never reads what those fixes say/);
   assert.match(body, /call `submit_review` with its review before starting the next friction/);
   assert.ok(!/queue|teammateFixes/.test(body));
 });
