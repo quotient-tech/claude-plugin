@@ -89,7 +89,7 @@ For each friction left, call `submit_friction` with these fields:
 - `tags`: tag keywords describing the friction
 - `category`: the friction's category id from Agent Experiences
 - `origin`: `"review"`
-- `occurrences`: one entry for each session this review read that the friction appeared in, the most recent one included. Send one entry per session. Never put two sessions in one entry, and never send the same session twice. Give each entry these fields:
+- `occurrences`: one entry for each session this review read that the friction appeared in, the most recent one included. For a resolved friction that came back, only the sessions newer than its fix count: leave out the ones from before the earliest `implementedAt`. Send one entry per session. Never put two sessions in one entry, and never send the same session twice. Give each entry these fields:
   - `sessionId`: the session's name, as `review_sessions` lists it
   - `occurredAt`: when the session started, from its digest's header
   - `count`: how many times the friction appeared in that session

@@ -1285,6 +1285,9 @@ test("review-frictions: sends one occurrence per session a new friction appeared
   assert.match(section, /- `sessionId`: the session's name, as `review_sessions` lists it/);
   assert.match(section, /- `occurredAt`: when the session started, from its digest's header/);
   assert.match(section, /- `count`: how many times the friction appeared in that session/);
+  // A friction that came back after a fix is new, so sessions from before the
+  // fix aren't its sessions and would inflate its affected session count.
+  assert.match(section, /For a resolved friction that came back, only the sessions newer than its fix count: leave out the ones from before the earliest `implementedAt`/);
   assert.match(section, /Send one entry per session\. Never put two sessions in one entry, and never send the same session twice\./);
   assert.match(section, /It equals the number of entries in its `occurrences`/);
 });
