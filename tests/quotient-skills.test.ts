@@ -619,6 +619,7 @@ test("fix-friction: when a git command is refused, never edits off its new branc
   const { data, body } = skill("fix-friction");
   assert.ok(!bashRules(data["allowed-tools"]).some((rule) => rule.startsWith("git")));
   const step9 = body.split("\n9. ")[1]!.split("\n10. ")[0]!;
+  assert.match(step9, /Run each git command exactly as written here, from the repository's folder, with no `-C` or other options, so the allow rules in Permissions match it/);
   assert.match(step9, /If `git switch -c` is refused or fails, change nothing, say the fix wasn't applied because its branch couldn't be made, and stop without recording it/);
   assert.match(step9, /If a later git command is refused or fails, say the edit is in place on the branch and which step didn't run, then go on to record the fix/);
 });

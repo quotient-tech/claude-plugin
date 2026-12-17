@@ -118,7 +118,7 @@ In a cloud session, quotient's `fix_card`, `fix_outcome` and `fix_thanks` tools 
    On **Apply it**: go to step 9.
 9. For a fix from Quotient whose `scope` is `repo`, in a cloud session, first run `git switch -c quotient-fix/<a few words from its title, lowercase, joined by hyphens>`, so the edit goes on a new branch.
 
-   If `git switch -c` is refused or fails, change nothing, say the fix wasn't applied because its branch couldn't be made, and stop without recording it. If a later git command is refused or fails, say the edit is in place on the branch and which step didn't run, then go on to record the fix.
+   Run each git command exactly as written here, from the repository's folder, with no `-C` or other options, so the allow rules in Permissions match it. If `git switch -c` is refused or fails, change nothing, say the fix wasn't applied because its branch couldn't be made, and stop without recording it. If a later git command is refused or fails, say the edit is in place on the branch and which step didn't run, then go on to record the fix.
 
    Make the edit you worked out in step 6 with your normal edit tools, so the transcript shows the change. Choosing to apply approves that edit, not every action the prompt names: ask before anything you'd normally ask about. Then write one line: `✓ Applied. <what the fix changed, in one sentence>`.
 
