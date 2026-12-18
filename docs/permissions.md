@@ -41,6 +41,27 @@ The daily runs make two calls of their own when an interactive local session sta
 
 Once `/quotient:setup` shows its summary, quotient calls `get_invite_link` for your company's invite link and shows it under the summary. In an interactive session it also calls it when the session starts and every 15 minutes, to learn whether to remind you to invite a teammate. The call only reads the link, the company's name, its number of members, the Invite page's address and whether the reminder is due. The two `get_invite_link` rules above let it run without asking.
 
+## Calls that send frictions
+
+In a session nobody is watching, such as a cloud session or a scheduled task, a call that would ask you is denied, so frictions Claude finds there aren't sent. To let these calls run without asking, add these rules to the `permissions.allow` list of `~/.claude/settings.json`, or of a repo's `.claude/settings.json` to cover every session in that repo:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "mcp__plugin_quotient_agex__submit_friction",
+      "mcp__claude_ai_Quotient__submit_friction",
+      "mcp__plugin_quotient_agex__submit_frictions",
+      "mcp__claude_ai_Quotient__submit_frictions",
+      "mcp__plugin_quotient_agex__report_client_error",
+      "mcp__claude_ai_Quotient__report_client_error"
+    ]
+  }
+}
+```
+
+These rules let Claude send frictions to Quotient without asking, in every session the settings cover. Your teammates read what it sends. A rule for a tool Quotient's server doesn't offer yet does nothing until it does. A Managed Agents session doesn't read these settings: the permission policy in its agent definition decides its calls.
+
 ## Git commands for a fix from Quotient
 
 In a Claude Code cloud session, `/quotient:fix-friction` puts a fix from Quotient that changes the repository on a new branch, so the change can be reviewed in a pull request. It runs these git commands, and quotient doesn't approve them for you:
