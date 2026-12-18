@@ -168,3 +168,20 @@ test("costs: names the model with the most tokens, even when another's usage lac
   );
   assert.equal(costOf(lines, ["2-3"]).model, "claude-opus-5-5");
 });
+
+test("costs: leaves out the operator's wait even when its line was written out of order", () => {
+  const lines = transcript(
+    prompt(0),
+    call(5, "msg_1", "q", "AskUserQuestion"),
+    call(6, "msg_1", "q2", "Bash"),
+    call(53, "msg_2", "b"),
+    result(50, "q"),
+    call(54, "msg_3", "c"),
+  );
+  assert.equal(costOf(lines, ["2-6"]).agentMs, 10_000);
+});
+
+test("costs: sends nothing when a cited line was too large to read", () => {
+  const lines = SESSION.map((line) => (line.n === 3 ? { ...line, text: null } : line));
+  assert.deepEqual(costOf(lines, ["2-4"]), {});
+});

@@ -60,6 +60,8 @@ function rangesFrom(cited: unknown, total: number): Range[] {
 export function costOf(lines: readonly TranscriptLine[], cited: unknown): Costs {
   const ranges = rangesFrom(cited, lines.length)
   const isIn = (within: readonly Range[], n: number) => within.some(({ from, to }) => n >= from && n <= to)
+  // A cited line too large to read could hide calls and usage, so no total would be complete.
+  if (lines.some(({ n, text }) => text === null && isIn(ranges, n))) return {}
   const rows: { n: number; at: number; isWait: boolean }[] = []
   const calls = new Map<string, { n: number; name: string }>()
   const starts = new Map<string, number>()
@@ -95,11 +97,12 @@ export function costOf(lines: readonly TranscriptLine[], cited: unknown): Costs 
   if (requests.size === 0) return {}
 
   let agentMs = 0
-  let latest = rows[0]?.at ?? NaN
-  for (const { n, at, isWait } of rows) {
-    // Lines can be written out of order, so only time past the latest counts.
-    if (!isWait && isIn(timed, n)) agentMs += Math.max(0, at - latest)
-    latest = Math.max(latest, at)
+  // Lines can be written out of order, so each gap is measured in time order.
+  const byTime = [...rows].sort((a, b) => a.at - b.at)
+  let latest = byTime[0]?.at ?? NaN
+  for (const { n, at, isWait } of byTime) {
+    if (!isWait && isIn(timed, n)) agentMs += at - latest
+    latest = at
   }
   const citedCalls = [...calls.values()].filter(call => isIn(ranges, call.n))
   if (citedCalls.some(call => AGENT_TOOLS.includes(call.name))) return measured({ agentMs })
