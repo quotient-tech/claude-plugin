@@ -101,8 +101,12 @@ test("it never asks, and finishes the run normally whatever Quotient does", () =
   assert.ok(body.includes("Never ask anyone a question, and never wait for an answer."));
   assert.ok(body.includes("Never stop or fail the session because of this skill."));
   assert.ok(body.includes("write only `Quotient capture didn't finish.` and finish your run normally"));
-  assert.ok(body.includes("may still be connecting: call it once more."), "the missing-tool branch is gone");
-  assert.ok(body.includes("If a call returns any other error, or says the trial has ended"), "the error and trial-ended branch is gone");
+  // Each failure branch is one bullet, and each must end the run with the same line.
+  for (const branch of ["may still be connecting: call it once more.", "If a call returns any other error, or says the trial has ended"]) {
+    const bullet = body.split("\n").find((line) => line.includes(branch));
+    assert.ok(bullet, `no branch with "${branch}"`);
+    assert.ok(bullet.includes("write only `Quotient capture didn't finish.` and finish your run normally"), `"${branch}" doesn't end the run`);
+  }
   assert.ok(body.includes("Don't explain it, retry it or look for the cause."));
   assert.ok(body.includes("This is the only resend, whatever What teammates see says"), "the teammate rules' resend has no limit");
 });
