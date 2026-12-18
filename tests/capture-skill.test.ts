@@ -1,6 +1,6 @@
 // Static checks on the quotient-capture skill. It runs where quotient's plugin
-// and hooks don't, such as a Managed Agents session, so it carries its own copy
-// of the friction rules and can't rely on a hook to catch what it sends.
+// and hooks don't, such as a Managed Agents session, so it carries the parts of
+// the friction rules it uses and can't rely on a hook to catch what it sends.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,13 +11,6 @@ const ROOT = join(import.meta.dirname, "..");
 const SKILL_DIR = join(ROOT, "skills/quotient-capture");
 const RULES_SOURCE = join(ROOT, "plugins/quotient/skills/friction-rules/SKILL.md");
 
-test("the skill's friction rules are an exact copy of the plugin's, version included", () => {
-  assert.equal(
-    readFileSync(join(SKILL_DIR, "friction-rules.md"), "utf8"),
-    readFileSync(RULES_SOURCE, "utf8"),
-    "copy plugins/quotient/skills/friction-rules/SKILL.md to skills/quotient-capture/friction-rules.md",
-  );
-});
 
 /**
  * Reads one section of a Markdown body, from its heading up to the next one.
@@ -34,6 +27,28 @@ function section(body: string, heading: string): string {
 }
 
 const { data, body } = readFrontmatter(join(SKILL_DIR, "SKILL.md"));
+const rules = readFileSync(RULES_SOURCE, "utf8");
+const { body: rulesBody } = readFrontmatter(RULES_SOURCE);
+
+// The skill reviews one session from what it already shows, so it carries only
+// the category list, Impact and Severity, less the rule about recurring across
+// sessions. Each must match the plugin's rules, so a rule change reaches it.
+test("it carries the friction rules it uses word for word, with their version", () => {
+  const version = /^  version: (\d+)$/m.exec(rules)?.[1];
+  assert.ok(version, "the friction rules have no version");
+  assert.ok(readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8").includes(`\n  friction-rules-version: ${version}\n`));
+  const agentExperiences = section(rulesBody, "## Agent Experiences");
+  const categories = agentExperiences.slice(agentExperiences.indexOf("Give each friction exactly one category"));
+  assert.ok(categories.startsWith("Give each friction"), "no category list");
+  assert.ok(body.includes(categories), "the category list differs from the friction rules");
+  assert.ok(body.includes(section(rulesBody, "## Impact")), "Impact differs from the friction rules");
+  const severity = section(rulesBody, "## Severity").split("\n").filter((line) => !line.startsWith("- Recurring:")).join("\n");
+  assert.ok(body.includes(severity), "Severity differs from the friction rules");
+});
+
+test("it leaves out the rules it doesn't use, and reads no rules file", () => {
+  assert.ok(!/Wasted lines|- Recurring:|friction-rules\.md|Read the repo's own check command/.test(body));
+});
 
 // Where nobody can answer a prompt, an asked call is denied, so the submit
 // tools need allow rules under both the plugin's and the connector's names.
@@ -57,11 +72,6 @@ test("its name is quotient-capture, and its description fits an uploaded skill's
 test("it needs nothing outside its folder: no plugin path, command, tool prefix or allowed-tools", () => {
   assert.equal(data["allowed-tools"], undefined);
   assert.ok(!/CLAUDE_PLUGIN_ROOT|!`|mcp__/.test(body));
-  assert.ok(body.includes("`friction-rules.md` in this skill's folder"));
-});
-
-test("it skips the Wasted lines rules, since it sends no lines", () => {
-  assert.ok(body.includes("Skip its Wasted lines section"));
 });
 
 // No quotient hook runs where this skill does, so these rules are the only
@@ -80,11 +90,11 @@ test("it sends every friction and the session in one submit_frictions call, with
   assert.ok(!/what it cost|minutes and \d+ tool calls/.test(body), "the description asks for an estimated cost");
 });
 
-test("it skips sessions started by a quotient command or run in a temporary folder", () => {
+test("it skips sessions started by a quotient command", () => {
   const skip = section(body, "## 1. Skip throwaway sessions");
   assert.ok(skip.includes("its first prompt starts with `/quotient:`"));
-  assert.ok(skip.includes("temporary folder"));
   assert.ok(skip.includes("send nothing"));
+  assert.ok(!skip.includes("temporary folder"));
 });
 
 test("it never asks, and finishes the run normally whatever Quotient does", () => {

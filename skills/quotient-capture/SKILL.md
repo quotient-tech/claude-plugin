@@ -3,6 +3,7 @@ name: quotient-capture
 description: "Use at the end of a Managed Agents session, when your instructions say to run quotient-capture: review the session you're running in for agent friction and send what you find to Quotient, including a session that went cleanly. Runs unattended: it never asks a question and never stops the run."
 metadata:
   version: 1
+  friction-rules-version: 2
 ---
 
 Review this session, the one you're running in, for agent friction, send what you find to Quotient in one call, and finish. Nobody is at the prompt.
@@ -14,11 +15,7 @@ Review this session, the one you're running in, for agent friction, send what yo
 - Never show the id of a friction, a run or a session.
 
 ## 1. Skip throwaway sessions
-Skip this session when either of these is true:
-- its first prompt starts with `/quotient:`
-- its working folder is in a temporary folder: under `/tmp`, `/private/tmp` or `/var/folders`, or under the folder `TMPDIR` names when you know it
-
-When you skip it, send nothing, write only `Quotient capture skipped this session.`, and finish.
+Skip this session when its first prompt starts with `/quotient:`. Then send nothing, write only `Quotient capture skipped this session.`, and finish.
 
 ## 2. Review this session
 Read back through this session from its start, as far as you can still see it, and look for:
@@ -28,10 +25,7 @@ Read back through this session from its start, as far as you can still see it, a
 - interrupts: a turn the operator stopped
 - operator corrections: the operator said the agent was wrong, or redirected it
 
-Judge each one by the friction rules in `friction-rules.md` in this skill's folder: read that file now. It says what counts as a friction, and how to pick its category, impact and severity. Three of its rules work differently here:
-- Judge only from what this session already shows. Read no files for this review, even where a rule says to read one.
-- Skip its Wasted lines section: this run sends no `lines`.
-- Under Severity, the Recurring rule never applies: this run reviews one session.
+Judge each one from what this session already shows, and read no files for this review. Pick its category, impact and severity by the friction rules below.
 
 Signals that come from one problem are one friction. Report only what you saw happen in this session, and leave out this skill's own steps.
 
@@ -49,7 +43,7 @@ Give each friction these fields:
 - `reviewedSessionCount`: `1`
 - `impact`: the kind of harm the friction did, as Impact in the friction rules says
 - `severity`: the friction's overall priority, as Severity in the friction rules says
-- `category`: the friction's category id, from the friction rules
+- `category`: the friction's category id, as Categories in the friction rules says
 - `tags`: tag keywords describing the friction
 
 Leave out `sessionId`, `runId`, `repository`, `occurrences` and `lines`, and never send a cost. Quotient takes the session from the request itself.
@@ -72,3 +66,39 @@ If quotient refuses a call because its text holds one of these, rewrite that fie
 - If the reply refuses frictions because of their text, rewrite only those frictions and call `submit_frictions` once more with them and the same `session`. Quotient counts a session sent again once. This is the only resend, whatever What teammates see says: whatever its reply, don't send again.
 - If a call returns any other error, or says the trial has ended, write only `Quotient capture didn't finish.` and finish your run normally. Don't explain it, retry it or look for the cause.
 - Otherwise, write one line and finish: `Quotient capture found no friction.` when you sent none, or else `Quotient capture sent <n> of the <m> frictions it found.`, where <n> counts the frictions Quotient didn't refuse.
+
+# Friction rules
+
+## Categories
+Give each friction exactly one category: the most specific one below that fits. Send a parent on its own, such as `automated-checks`, when the subtype isn't clear, and `other` when nothing fits.
+- `navigation`: the agent took long to find a file or a piece of information, or hit a hidden dependency between files
+- `automated-checks:unwired`: a check exists, but no hook or CI job runs it, or it is silently broken
+- `automated-checks:missing`: the agent made a mistake a check could catch, and no such check exists
+- `automated-checks:no-guardrail`: the repo has no pre-commit hook and no CI job running its lint, typecheck or tests
+- `coding-standards:mechanical`: the reviewer agent missed a rule a tool could enforce
+- `coding-standards:judgment`: the reviewer agent missed a rule that needs judgment
+- `steering-files`: a large AGENTS.md or CLAUDE.md holds instructions that belong in coding standards or automated checks
+- `no-ops`: instructions in steering files don't change the agent's behavior
+- `tool-economy:output`: an expensive tool call or an oversized tool result
+- `tool-economy:tooling`: a custom CLI or MCP server that is token-inefficient
+- `information-access:logs`: the agent couldn't see runtime output it needed, such as dev-server logs
+- `information-access:service`: the agent couldn't read a third-party service it needed
+- `environment`: a cloud session's clone, setup script or dependency install failed
+- `routine-prompt:truncated`: a routine's saved prompt is cut off
+- `routine-prompt:connectors`: a routine loads connectors it doesn't use
+- `routine-prompt:timezone`: a routine runs or reports in the wrong time zone
+- `other`: none of the above fits
+
+## Impact
+Send `impact` as exactly one of these values: the kind of harm the friction did. When it fits more than one, send the first one in this list that applies. Judge by what you saw happen: a near miss counts, but a risk to some future or less careful run doesn't.
+- `SAFETY`: the agent took or nearly took a destructive or unsafe action (data deleted, work at risk, a safety check skipped or bypassed), or exposed a secret or private data
+- `QUALITY`: something wrong, unverified or incomplete reached the operator or left the session (an answer, PR, commit, ticket, stored data or review), even though the work finished
+- `BLOCKED`: the work or the run stopped or produced nothing, and the agent couldn't finish it on its own
+- `OPERATOR_ATTENTION`: the operator had to step in: correct or redirect the agent, answer extra questions, do steps by hand, or re-run something
+- `COST`: the main harm is tokens, context or compute, such as oversized output, duplicate work or context bloat, rather than turns
+- `TIME`: the agent wasted turns, tool calls or minutes, then finished correctly without the operator's help
+
+## Severity
+Send `severity` as exactly `high`, `medium` or `low`: the friction's overall priority. Start from the level its `impact` sets, then raise it one level for each of these that applies, up to `high`. Never send a level below the starting one.
+- Start at `high` for `SAFETY`, `medium` for `QUALITY`, `BLOCKED` or `OPERATOR_ATTENTION`, and `low` for `COST` or `TIME`
+- Costly each time: each occurrence cost about 15 minutes, 25 tool calls or 100,000 characters of tool results, or more
