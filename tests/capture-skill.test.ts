@@ -101,5 +101,8 @@ test("it never asks, and finishes the run normally whatever Quotient does", () =
   assert.ok(body.includes("Never ask anyone a question, and never wait for an answer."));
   assert.ok(body.includes("Never stop or fail the session because of this skill."));
   assert.ok(body.includes("write only `Quotient capture didn't finish.` and finish your run normally"));
+  assert.ok(body.includes("may still be connecting: call it once more."), "the missing-tool branch is gone");
+  assert.ok(body.includes("If a call returns any other error, or says the trial has ended"), "the error and trial-ended branch is gone");
+  assert.ok(body.includes("Don't explain it, retry it or look for the cause."));
   assert.ok(body.includes("This is the only resend, whatever What teammates see says"), "the teammate rules' resend has no limit");
 });
