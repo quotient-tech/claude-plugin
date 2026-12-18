@@ -69,6 +69,6 @@ If quotient refuses a call because its text holds one of these, rewrite that fie
 
 ## 4. Finish
 - If `submit_frictions` isn't available, Quotient's server may still be connecting: call it once more. If it still isn't available, write only `Quotient capture didn't finish.` and finish your run normally.
-- If the reply refuses frictions because of their text, rewrite only those frictions and call `submit_frictions` once more with them and the same `session`. Quotient counts a session sent again once. This is the only resend: whatever its reply, don't send again.
+- If the reply refuses frictions because of their text, rewrite only those frictions and call `submit_frictions` once more with them and the same `session`. Quotient counts a session sent again once. This is the only resend, whatever What teammates see says: whatever its reply, don't send again.
 - If a call returns any other error, or says the trial has ended, write only `Quotient capture didn't finish.` and finish your run normally. Don't explain it, retry it or look for the cause.
 - Otherwise, write one line and finish: `Quotient capture found no friction.` when you sent none, or else `Quotient capture sent <n> of the <m> frictions it found.`, where <n> counts the frictions Quotient didn't refuse.

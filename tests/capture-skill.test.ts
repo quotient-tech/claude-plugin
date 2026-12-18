@@ -46,10 +46,10 @@ test("docs/permissions.md gives allow rules for the capture run's tools under bo
   }
 });
 
-test("its name is quotient-capture, and its description fits the 1,536-character skill listing", () => {
+// An uploaded Agent Skill's description may be at most 1,024 characters.
+test("its name is quotient-capture, and its description fits an uploaded skill's limit", () => {
   assert.equal(data.name, "quotient-capture");
-  const length = (data.description ?? "").length + (data.when_to_use ?? "").length;
-  assert.ok(data.description && length <= 1536, `${length} characters`);
+  assert.ok(data.description && data.description.length <= 1024, `${data.description?.length} characters`);
 });
 
 // A Managed Agents skill is only its own folder, and the agent definition sets
@@ -91,4 +91,5 @@ test("it never asks, and finishes the run normally whatever Quotient does", () =
   assert.ok(body.includes("Never ask anyone a question, and never wait for an answer."));
   assert.ok(body.includes("Never stop or fail the session because of this skill."));
   assert.ok(body.includes("write only `Quotient capture didn't finish.` and finish your run normally"));
+  assert.ok(body.includes("This is the only resend, whatever What teammates see says"), "the teammate rules' resend has no limit");
 });
