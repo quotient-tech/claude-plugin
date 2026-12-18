@@ -35,6 +35,17 @@ function section(body: string, heading: string): string {
 
 const { data, body } = readFrontmatter(join(SKILL_DIR, "SKILL.md"));
 
+// Where nobody can answer a prompt, an asked call is denied, so the submit
+// tools need allow rules under both the plugin's and the connector's names.
+test("docs/permissions.md gives allow rules for the capture run's tools under both prefixes", () => {
+  const doc = readFileSync(join(ROOT, "docs/permissions.md"), "utf8");
+  for (const tool of ["submit_friction", "submit_frictions", "report_client_error"]) {
+    for (const prefix of ["mcp__plugin_quotient_agex__", "mcp__claude_ai_Quotient__"]) {
+      assert.ok(doc.includes(`"${prefix}${tool}"`), prefix + tool);
+    }
+  }
+});
+
 test("its name is quotient-capture, and its description fits the 1,536-character skill listing", () => {
   assert.equal(data.name, "quotient-capture");
   const length = (data.description ?? "").length + (data.when_to_use ?? "").length;
