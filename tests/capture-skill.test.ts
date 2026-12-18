@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readFrontmatter } from "./helpers/frontmatter.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const SKILL_DIR = join(ROOT, "skills/quotient-capture");
@@ -16,4 +17,67 @@ test("the skill's friction rules are an exact copy of the plugin's, version incl
     readFileSync(RULES_SOURCE, "utf8"),
     "copy plugins/quotient/skills/friction-rules/SKILL.md to skills/quotient-capture/friction-rules.md",
   );
+});
+
+/**
+ * Reads one section of a Markdown body, from its heading up to the next one.
+ * @param body - The Markdown body.
+ * @param heading - The section's whole heading line.
+ * @returns The section, heading included.
+ * @throws AssertionError when the body has no such heading.
+ */
+function section(body: string, heading: string): string {
+  const start = body.indexOf(`\n${heading}\n`);
+  assert.ok(start >= 0, `no ${heading}`);
+  const end = body.indexOf("\n## ", start + 1);
+  return body.slice(start + 1, end < 0 ? undefined : end).trimEnd();
+}
+
+const { data, body } = readFrontmatter(join(SKILL_DIR, "SKILL.md"));
+
+test("its name is quotient-capture, and its description fits the 1,536-character skill listing", () => {
+  assert.equal(data.name, "quotient-capture");
+  const length = (data.description ?? "").length + (data.when_to_use ?? "").length;
+  assert.ok(data.description && length <= 1536, `${length} characters`);
+});
+
+// A Managed Agents skill is only its own folder, and the agent definition sets
+// the tool prefix and the permissions, so nothing may point outside the folder.
+test("it needs nothing outside its folder: no plugin path, command, tool prefix or allowed-tools", () => {
+  assert.equal(data["allowed-tools"], undefined);
+  assert.ok(!/CLAUDE_PLUGIN_ROOT|!`|mcp__/.test(body));
+  assert.ok(body.includes("`friction-rules.md` in this skill's folder"));
+});
+
+test("it skips the Wasted lines rules, since it sends no lines", () => {
+  assert.ok(body.includes("Skip its Wasted lines section"));
+});
+
+// No quotient hook runs where this skill does, so these rules are the only
+// thing keeping private text out of what teammates read.
+test("it holds the text it sends to the plugin's What teammates see rules, word for word", () => {
+  const { body: setup } = readFrontmatter(join(ROOT, "plugins/quotient/skills/setup/SKILL.md"));
+  assert.ok(body.includes(section(setup, "## What teammates see")));
+});
+
+test("it sends every friction and the session in one submit_frictions call, with no id or cost", () => {
+  assert.ok(body.includes("Call `submit_frictions` once"));
+  assert.ok(body.includes('- `session`: `{ "source": "managed-agent" }`'));
+  assert.ok(body.includes("or an empty list when you found none"));
+  assert.ok(body.includes("Leave out `sessionId`, `runId`, `repository`, `occurrences` and `lines`, and never send a cost."));
+  // Nothing measures cost where this skill runs, and a friction's cost is never estimated.
+  assert.ok(!/what it cost|minutes and \d+ tool calls/.test(body), "the description asks for an estimated cost");
+});
+
+test("it skips sessions started by a quotient command or run in a temporary folder", () => {
+  const skip = section(body, "## 1. Skip throwaway sessions");
+  assert.ok(skip.includes("its first prompt starts with `/quotient:`"));
+  assert.ok(skip.includes("temporary folder"));
+  assert.ok(skip.includes("send nothing"));
+});
+
+test("it never asks, and finishes the run normally whatever Quotient does", () => {
+  assert.ok(body.includes("Never ask anyone a question, and never wait for an answer."));
+  assert.ok(body.includes("Never stop or fail the session because of this skill."));
+  assert.ok(body.includes("write only `Quotient capture didn't finish.` and finish your run normally"));
 });
