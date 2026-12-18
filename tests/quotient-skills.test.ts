@@ -697,6 +697,17 @@ test("setup: sends one occurrence per session a friction appeared in, and an upd
   assert.match(section, /Never move a source from one friction to another, and never add a source a reviewer didn't list under that friction\./);
 });
 
+// quotient measures a friction's cost from the lines the agent cites, so each
+// skill that sends occurrences has to ask for them.
+for (const name of ["setup", "review-frictions"]) {
+  test(`${name}: sends the lines each occurrence wasted, and never a cost of its own`, () => {
+    const { body } = skill(name);
+    assert.match(body, /- `lines`: the ranges Wasted lines in the friction rules asks for/);
+    assert.match(body, /never send a cost yourself/);
+    assert.match(frictionRules().body, /^## Wasted lines$/m);
+  });
+}
+
 // Severity counts the sessions a friction appeared in, which an update raises.
 test("setup: rates an updated friction's severity again with its new count", () => {
   const { body } = skill("setup");
@@ -971,7 +982,7 @@ test("setup-reviewer: reads only through setup_digest, and only reports back", (
   assert.match(body, /You can't read a transcript itself: judge each source from its digest alone/);
   assert.match(body, /never submit frictions, record progress or start other agents/i);
   assert.match(body, /Report back each friction you found once: its title, its category id from Agent Experiences/);
-  assert.match(body, /Under it, list every source in your batch it appeared in, each with its id, when it started, as its digest's header gives it, how many times the friction appeared there, and evidence cited by the digest's line numbers/);
+  assert.match(body, /Under it, list every source in your batch it appeared in, each with its id, when it started, as its digest's header gives it, how many times the friction appeared there, the lines it wasted, as Wasted lines in the friction rules says, and evidence cited by the digest's line numbers/);
   assert.match(body, /Then list every source you reviewed by its id, marking each with nothing found as clean/);
   assert.match(body, /`matches: <title>`/);
   assert.match(body, /anything that clearly worked well for the agent, with evidence/);

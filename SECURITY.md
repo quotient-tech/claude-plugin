@@ -3,7 +3,7 @@
 ## TL;DR
 
 - **It runs on your machine, with your own Claude.** Your Claude Code does the reviewing, so it uses your tokens, not Quotient's.
-- **Only short descriptions leave your machine.** Quotient gets a short description of each friction and fix, the repository it came from, and token counts. Never your transcripts, prompts or files.
+- **Only short descriptions leave your machine.** Quotient gets a short description of each friction and fix, the repository it came from, and how much time and effort it took: minutes, tool calls, token counts and the model. Never your transcripts, prompts or files.
 - **Quotient never trains AI models on your data or shares it with other customers.**
 
 ## What Quotient does with your data
