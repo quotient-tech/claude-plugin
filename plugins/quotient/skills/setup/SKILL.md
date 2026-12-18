@@ -140,7 +140,7 @@ Send each batch's frictions in one call to `submit_frictions`, with them as `fri
   - `sessionId`: the source's id
   - `occurredAt`: when the source started, from its digest's header, or for a routine run or cloud session, the time of its log's first event
   - `count`: how many times the friction appeared in that source
-  - `lines`: the ranges Wasted lines in the friction rules asks for, as a list such as `["120-180", "240"]`. quotient replaces it with the minutes, tool calls and tokens it measures there before the call is sent, so send it even though the tool's schema doesn't list it, and never send these numbers yourself. Leave it out when there are none, or for a routine run or cloud session
+  - `lines`: the ranges Wasted lines in the friction rules asks for, as a list such as `["120-180", "240"]`. quotient replaces it with the measured costs before the call is sent, so send it even though the tool's schema doesn't list it, and never send a cost yourself. Leave it out when there are none, or for a routine run or cloud session
 
 An update to a friction already submitted carries every field above, as a new one does, and its `frictionId`. Its `occurrences` hold only this batch's sources: Quotient adds them to the ones already sent. Rate its `severity` again by Severity in the friction rules, with its new `affectedSessionCount`.
 

@@ -24,9 +24,9 @@ type Row = {
   message?: { id: string; model: string; usage: Usage; content: string | Block[] }
 }
 
-// Calls that start other agents, whose tokens and calls are in transcripts of their own.
 // What an occurrence may hold that only this module may send on, or that never is.
 const MEASURED_HERE = ['lines', 'agentMs', 'inputTokens', 'cacheWriteTokens', 'cacheReadTokens', 'outputTokens', 'model', 'toolCalls']
+// Calls that start other agents, whose tokens and calls are in transcripts of their own.
 const AGENT_TOOLS = ['Agent', 'Task', 'Workflow']
 // Calls whose result waits on the operator, not the agent.
 const OPERATOR_TOOLS = ['AskUserQuestion', 'ExitPlanMode']
@@ -79,7 +79,8 @@ export function costOf(lines: readonly TranscriptLine[], cited: unknown): Costs 
     const answered = blocks.flatMap(block => (block.type === 'tool_result' ? (calls.get(block.tool_use_id) ?? []) : []))
     for (const call of answered) if (isIn(ranges, call.n)) timed.push({ from: call.n, to: n })
     const isWait = row.type === 'user' && answered.every(call => OPERATOR_TOOLS.includes(call.name))
-    rows.push({ n, at: Date.parse(row.timestamp), isWait })
+    const at = Date.parse(row.timestamp)
+    if (!Number.isNaN(at)) rows.push({ n, at, isWait })
     // Claude Code's own messages carry the model `<synthetic>`.
     if (row.type !== 'assistant' || row.message?.usage === undefined || row.message.model === '<synthetic>') continue
     // A response is written over several lines, each with the whole request's
@@ -111,7 +112,9 @@ export function costOf(lines: readonly TranscriptLine[], cited: unknown): Costs 
     total.cacheWrite += cacheWrite
     total.cacheRead += cacheRead
     total.output += output
-    byModel.set(model, (byModel.get(model) ?? 0) + input + cacheWrite + cacheRead + output)
+    // Ranked by the counts present, so one missing count doesn't hide a model's tokens.
+    const used = [input, cacheWrite, cacheRead, output].reduce((sum, count) => sum + (count ?? 0), 0)
+    byModel.set(model, (byModel.get(model) ?? 0) + used)
   }
   return measured({
     agentMs,

@@ -152,3 +152,19 @@ test("costs: an occurrence that isn't an object doesn't stop the call", async ()
 test("costs: sends no time when nothing came before the cited lines", () => {
   assert.equal("agentMs" in costOf(transcript(call(5, "msg_1", "a")), ["1"]), false);
 });
+
+test("costs: a row with no timestamp doesn't stop the rest being timed", () => {
+  const untimed = { ...call(0, "msg_1", "a"), timestamp: undefined };
+  const lines = transcript(prompt(0), untimed, result(4, "a"), call(6, "msg_2", "b"), result(9, "b"));
+  assert.equal(costOf(lines, ["2-5"]).agentMs, 9_000);
+});
+
+test("costs: names the model with the most tokens, even when another's usage lacks a count", () => {
+  const { cache_read_input_tokens: _, ...partial } = USAGE;
+  const lines = transcript(
+    prompt(0),
+    call(1, "msg_1", "a", "Bash", { model: "claude-haiku-5-5", usage: partial }),
+    call(2, "msg_2", "b", "Bash", { model: "claude-opus-5-5", usage: { ...USAGE, output_tokens: 9_000 } }),
+  );
+  assert.equal(costOf(lines, ["2-3"]).model, "claude-opus-5-5");
+});

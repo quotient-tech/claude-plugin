@@ -57,7 +57,7 @@ Send `severity` as exactly `high`, `medium` or `low`: the friction's overall pri
 - Recurring: it appeared in 3 or more sessions or routine runs
 
 ## Wasted lines
-For each session a friction appeared in, give the transcript lines it wasted, as ranges of the digest's line numbers, such as `120-180`. quotient measures the time, tokens and tool calls on those lines, so a range that is too wide overstates how much the friction held the agent up.
+For each session a friction appeared in, give the transcript lines it wasted, as ranges of the digest's line numbers, such as `120-180`. quotient measures the time, tokens and tool calls on those lines, so a range that is too wide overstates what the friction cost.
 - Start at the first line where the agent lost time to the friction, and end at the last one before useful work went on. The result of a call on the last line counts with it.
 - Give one range for each time it happened, and leave out useful work in between. A single line, such as `95`, is a range too.
 - For a friction that is one oversized result, give the line of its call.
