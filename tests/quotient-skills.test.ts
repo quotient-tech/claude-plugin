@@ -593,7 +593,7 @@ test("fix-friction: applies a fix from Quotient where its scope says", () => {
   assert.match(step9, /it changes things for everyone who works in this repository/);
   assert.match(step9, /Ask \*\*"Open a pull request\?"\*\*/);
   assert.match(step9, /`gh pr create --fill`/);
-  assert.match(step9, /call it with the solution's `id` and `outcome` "applied", and with `source` as in step 7/);
+  assert.match(step9, /call it with the solution's `id` and `outcome` "applied", with `source` as in step 7, and with `canThank` set to the solution's `canThank` when it has one/);
 });
 
 // fix-friction pre-approves no git command, so in a cloud session each one
@@ -618,9 +618,10 @@ test("docs: say which git commands a fix from Quotient runs in a cloud session, 
   assert.match(readme, /\(docs\/permissions\.md#git-commands-for-a-fix-from-quotient\)/);
 });
 
-test("fix-friction: offers no thank-you for a fix from Quotient", () => {
+test("fix-friction: offers no thank-you for a fix from Quotient, or for a teammate's fix nobody can be thanked for", () => {
   const step10 = skill("fix-friction").body.split("\n10. ")[1]!;
-  assert.match(step10, /For a fix from Quotient, offer no thank-you and don't call `fix_thanks` or `send_thank_you`/);
+  assert.match(step10, /For a fix from Quotient, or a teammate's fix whose `canThank` is `false`, offer no thank-you and don't call `fix_thanks` or `send_thank_you`/);
+  assert.match(step10, /Everything below in this step is for a teammate's fix whose `canThank` isn't `false`\./);
 });
 
 // A fix from Quotient counts wherever a teammate's does, so no skill that
