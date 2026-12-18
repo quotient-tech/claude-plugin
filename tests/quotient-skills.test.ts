@@ -697,13 +697,13 @@ test("setup: sends one occurrence per session a friction appeared in, and an upd
   assert.match(section, /Never move a source from one friction to another, and never add a source a reviewer didn't list under that friction\./);
 });
 
-// quotient measures a friction's cost from the lines the agent cites, so each
+// quotient measures how much a friction held the agent up from the lines the agent cites, so each
 // skill that sends occurrences has to ask for them.
 for (const name of ["setup", "review-frictions"]) {
-  test(`${name}: sends the lines each occurrence wasted, and never a cost of its own`, () => {
+  test(`${name}: sends the lines each occurrence wasted, and never numbers of its own`, () => {
     const { body } = skill(name);
     assert.match(body, /- `lines`: the ranges Wasted lines in the friction rules asks for/);
-    assert.match(body, /never send a cost yourself/);
+    assert.match(body, /never send these numbers yourself/);
     assert.match(frictionRules().body, /^## Wasted lines$/m);
   });
 }

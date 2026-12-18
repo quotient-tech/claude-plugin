@@ -93,7 +93,7 @@ For each friction left, call `submit_friction` with these fields:
   - `sessionId`: the session's name, as `review_sessions` lists it
   - `occurredAt`: when the session started, from its digest's header
   - `count`: how many times the friction appeared in that session
-  - `lines`: the ranges Wasted lines in the friction rules asks for, as a list such as `["120-180", "240"]`. quotient replaces it with the measured costs before the call is sent, so send it even though the tool's schema doesn't list it, and never send a cost yourself. Leave it out when there are none
+  - `lines`: the ranges Wasted lines in the friction rules asks for, as a list such as `["120-180", "240"]`. quotient replaces it with the minutes, tool calls and tokens it measures there before the call is sent, so send it even though the tool's schema doesn't list it, and never send these numbers yourself. Leave it out when there are none
 
 Leave out `runId` and `repository`.
 
