@@ -1464,3 +1464,35 @@ test('fix_outcome refuses a source other than a teammate or Quotient', async ($,
 
   expect(called.deny).toMatch(/^source: must be teammate or quotient/)
 })
+
+test("applying a teammate's fix nobody can be thanked for records it and offers no thank-you, pointing to the fixes still waiting", async ($, on) => {
+  const seen = engine(on)
+  const pane = await pickFix($)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied', canThank: false })
+  const thanks = await callTool($, THANKS_TOOL, 'toolu_thanks', { solutionId: 's-1' })
+  await pane.unmount()
+
+  expect(seen.asked).toContain('mark_solution_implemented s-1')
+  expect(called.result).not.toContain('fix_thanks')
+  expect(called.result).toContain('Write "You have other fixes waiting. Run /list-fixes to see them." on its own line')
+  expect(thanks.deny).toMatch(/^solutionId: no thank-you is due/)
+})
+
+test("applying a teammate's fix that can be thanked still asks for fix_thanks", async ($, on) => {
+  engine(on)
+  const pane = await pickFix($)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_done', { solutionId: 's-1', outcome: 'applied', canThank: true })
+  await pane.unmount()
+
+  expect(called.result).toContain('Now call fix_thanks with the same solutionId')
+})
+
+test('fix_outcome refuses a canThank that is neither true nor false', async ($, on) => {
+  engine(on)
+
+  const called = await callTool($, OUTCOME_TOOL, 'toolu_bad', { solutionId: 's-1', outcome: 'applied', canThank: 'no' })
+
+  expect(called.deny).toMatch(/^canThank: must be true or false/)
+})

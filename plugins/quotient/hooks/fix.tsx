@@ -122,6 +122,10 @@ const OUTCOME_SCHEMA = {
       enum: SOURCES,
       description: "Who offers the fix, as fix_card was told: teammate, or quotient for a fix from Quotient. teammate when left out",
     },
+    canThank: {
+      type: 'boolean',
+      description: "The solution's canThank from list_my_frictions: false when nobody can be thanked for it. true when left out",
+    },
   },
   required: ['solutionId', 'outcome'],
 }
@@ -216,12 +220,12 @@ export function checkCard(input: Record<string, unknown>): Checked<FixCard> {
  * Checks a `fix_outcome` call.
  *
  * @param input - The call's input
- * @returns The solution id and outcome, or the first refusal
+ * @returns The solution id, outcome, source and whether its finder can be thanked, or the first refusal
  */
 export function checkOutcome(
   input: Record<string, unknown>,
-): Checked<{ solutionId: string; outcome: (typeof OUTCOMES)[number]; source: (typeof SOURCES)[number] }> {
-  const { solutionId, outcome, source = 'teammate' } = input
+): Checked<{ solutionId: string; outcome: (typeof OUTCOMES)[number]; source: (typeof SOURCES)[number]; canThank: boolean }> {
+  const { solutionId, outcome, source = 'teammate', canThank = true } = input
   if (typeof solutionId !== 'string' || !PLAIN_ID.test(solutionId)) {
     return { error: 'solutionId: must be a solution id from frictions mine' }
   }
@@ -229,7 +233,8 @@ export function checkOutcome(
     return { error: 'outcome: must be applied, skipped or dismissed' }
   }
   if (!SOURCES.includes(source as (typeof SOURCES)[number])) return { error: 'source: must be teammate or quotient' }
-  return { value: { solutionId, outcome: outcome as (typeof OUTCOMES)[number], source: source as (typeof SOURCES)[number] } }
+  if (typeof canThank !== 'boolean') return { error: 'canThank: must be true or false' }
+  return { value: { solutionId, outcome: outcome as (typeof OUTCOMES)[number], source: source as (typeof SOURCES)[number], canThank } }
 }
 
 /**
@@ -454,7 +459,7 @@ async function answerOutcome(
 ): Promise<Answer> {
   const checked = checkOutcome(input)
   if (checked.error !== undefined) return { deny: checked.error }
-  const { solutionId, outcome, source } = checked.value
+  const { solutionId, outcome, source, canThank } = checked.value
   // While a fix picked in the pane is in progress, only that fix can be
   // recorded or skipped: a record can't be undone from the plugin.
   const picked = await read($, working)
@@ -506,13 +511,14 @@ async function answerOutcome(
     }
   }
   await update($, working, () => null)
-  // Nobody is thanked for a fix from Quotient.
-  if (source === 'teammate') await update($, thanksDue, () => ({ solutionId }))
+  // Nobody is thanked for a fix from Quotient, or for one no person found.
+  const isThankable = source === 'teammate' && canThank
+  if (isThankable) await update($, thanksDue, () => ({ solutionId }))
   await show({ kind: 'implemented' })
   const count = await update($, implemented, current => current + 1)
   await showFixesStatus($, `${plural(count, 'fix', 'fixes')} implemented`)
   await refreshRows($)
-  if (source === 'teammate') return { result: RECORDED_SHOWN }
+  if (isThankable) return { result: RECORDED_SHOWN }
   const closing = await closingLine($)
   return { result: closing === null ? RECORDED_ENDS : `${RECORDED_BEFORE_CLOSING} Write "${closing}" on its own line, then end your turn.` }
 }
